@@ -1,0 +1,6 @@
+{
+  "name": "AyurNexus",
+  "description": "Professional platform for verified Ayurvedic doctors to document, search, and learn from real clinical treatment cases.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
