@@ -43,20 +43,19 @@ export const InactivityModal: React.FC = () => {
     let interval: ReturnType<typeof setInterval>;
     if (showWarning) {
       interval = setInterval(() => {
-        setCountdownSeconds(prev => {
-          if (prev <= 1) {
-            clearInterval(interval);
-            setShowWarning(false);
-            addAuditLog('SESSION_TIMEOUT_AUTO_LOGOUT', 'SECURITY', 'WARN', 'User automatically logged out due to 15-minute inactivity threshold.');
-            logout();
-            return 0;
-          }
-          return prev - 1;
-        });
+        setCountdownSeconds(prev => Math.max(0, prev - 1));
       }, 1000);
     }
     return () => clearInterval(interval);
-  }, [showWarning, logout, addAuditLog]);
+  }, [showWarning]);
+
+  useEffect(() => {
+    if (showWarning && countdownSeconds === 0) {
+      setShowWarning(false);
+      addAuditLog('SESSION_TIMEOUT_AUTO_LOGOUT', 'SECURITY', 'WARN', 'User automatically logged out due to 15-minute inactivity threshold.');
+      logout();
+    }
+  }, [showWarning, countdownSeconds, logout, addAuditLog]);
 
   if (!showWarning || userRole === 'guest') return null;
 

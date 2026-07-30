@@ -1,90 +1,90 @@
 import React from 'react';
 import { useApp } from '../../context/AppContext';
-import { ShieldCheck, UserPlus, UserCheck, Search, Users, Award, BookOpen } from 'lucide-react';
+import { ShieldCheck, Users } from 'lucide-react';
 
 export const CommunityPage: React.FC = () => {
-  const { doctors, openDoctorProfile, followingDoctors, toggleFollow, cases, openCaseDetail } = useApp();
+  const { doctors, openDoctorProfile, cases } = useApp();
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#F8F9FA] text-[#333333] py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto space-y-8">
         
         {/* Header */}
-        <div className="bg-white p-6 rounded-2xl border border-[#E8E2D8] shadow-sm">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#D4AF37] mb-1">
+        <div className="bg-white p-6 sm:p-8 rounded-2xl border border-[#EAEAEA] shadow-xs space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#666666]">
             Peer Research Network
           </div>
-          <h1 className="font-serif text-2xl font-bold text-[#1C1917]">Verified Practitioner Community</h1>
-          <p className="text-xs text-[#78716C] mt-0.5">
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#333333]">Verified Practitioner Directory</h1>
+          <p className="text-xs sm:text-sm text-[#666666] max-w-3xl leading-relaxed">
             Connect with verified BAMS, MD, and PhD practitioners documenting evidence-based Ayurvedic treatment cases.
           </p>
         </div>
 
         {/* Verified Practitioners Directory Grid */}
         <div className="space-y-4">
-          <h2 className="font-serif text-lg font-bold text-[#1C1917] flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#064E3B]" />
-            <span>Top Verified Practitioners ({doctors.length})</span>
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-bold text-[#333333] flex items-center gap-2">
+              <Users className="w-5 h-5 text-[#333333]" />
+              <span>Verified Practitioners ({doctors.length})</span>
+            </h2>
+          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {doctors.map((doc) => {
-              const isFollowing = followingDoctors.includes(doc.id);
               const docCasesCount = cases.filter(c => c.doctorId === doc.id).length;
 
               return (
                 <div
                   key={doc.id}
-                  className="bg-white rounded-2xl border border-[#E8E2D8] p-6 hover:shadow-lg transition space-y-4 flex flex-col justify-between"
+                  className="bg-white rounded-2xl border border-[#EAEAEA] p-6 shadow-xs hover:-translate-y-1 hover:shadow-md active:scale-[0.99] transition-all duration-200 flex flex-col justify-between space-y-5"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={doc.avatarUrl}
-                        alt={doc.fullName}
-                        className="w-14 h-14 rounded-2xl object-cover border-2 border-[#D4AF37]"
-                      />
-                      <div>
+                  <div className="space-y-4">
+                    {/* Header: Name & Blue Verified Badge */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <h3 
                           onClick={() => openDoctorProfile(doc.id)}
-                          className="font-serif text-base font-bold text-[#1C1917] hover:text-[#064E3B] cursor-pointer flex items-center gap-1"
+                          className="text-base font-bold text-[#333333] hover:text-[#000000] cursor-pointer transition"
                         >
-                          {doc.fullName} <ShieldCheck className="w-4 h-4 text-[#047857]" />
+                          {doc.fullName}
                         </h3>
-                        <p className="text-xs font-medium text-[#064E3B]">{doc.qualification}</p>
-                        <p className="text-[10px] text-[#78716C]">{doc.specialization}</p>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-semibold">
+                          <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+                          Verified
+                        </span>
                       </div>
+                      
+                      {/* Subtext: Qualification & Specialization */}
+                      <p className="text-xs font-medium text-[#666666]">
+                        {doc.qualification} {doc.specialization ? `• ${doc.specialization}` : ''}
+                      </p>
+                      {doc.hospitalClinic && (
+                        <p className="text-[11px] text-[#777777]">
+                          {doc.hospitalClinic}
+                        </p>
+                      )}
                     </div>
 
-                    <p className="text-xs text-[#57534E] line-clamp-2 leading-relaxed bg-[#FAF8F5] p-3 rounded-xl border border-[#E8E2D8]">
-                      {doc.bio}
-                    </p>
+                    {/* Bio Snippet in light grey inset box */}
+                    {doc.bio && doc.bio.trim() && (
+                      <p className="text-xs text-[#555555] line-clamp-3 leading-relaxed bg-[#F8F9FA] p-3.5 rounded-xl border border-[#EAEAEA]">
+                        {doc.bio}
+                      </p>
+                    )}
                   </div>
 
-                  <div className="pt-3 border-t border-[#F4F0EA] flex items-center justify-between text-xs">
-                    <span className="text-[#78716C]">
-                      <strong className="text-[#1C1917]">{docCasesCount}</strong> Cases
+                  {/* Footer: Cases Count + View Profile Button */}
+                  <div className="pt-4 border-t border-[#EAEAEA] flex items-center justify-between text-xs">
+                    <span className="text-[#666666] font-medium">
+                      <strong className="text-[#333333] font-bold">{docCasesCount}</strong> Published Cases
                     </span>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => openDoctorProfile(doc.id)}
-                        className="px-3 py-1.5 rounded-lg border border-[#E8E2D8] text-xs font-semibold hover:bg-[#F4F0EA]"
-                      >
-                        Profile
-                      </button>
-
-                      <button
-                        onClick={() => toggleFollow(doc.id)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
-                          isFollowing
-                            ? 'bg-[#FAF8F5] text-[#1C1917] border border-[#E8E2D8]'
-                            : 'bg-[#064E3B] text-white hover:bg-[#047857]'
-                        }`}
-                      >
-                        {isFollowing ? 'Following' : 'Follow'}
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => openDoctorProfile(doc.id)}
+                      className="px-4 py-2 rounded-xl bg-[#333333] hover:bg-[#1A1A1A] text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+                    >
+                      View Profile
+                    </button>
                   </div>
                 </div>
               );
@@ -96,3 +96,4 @@ export const CommunityPage: React.FC = () => {
     </div>
   );
 };
+

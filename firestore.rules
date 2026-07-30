@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Cases Collection: Public read, authenticated create/update
+    match /Cases/{caseId} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+      allow delete: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+    match /cases/{caseId} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+      allow delete: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+
+    // Practitioners Collection: Public read, authenticated create/update
+    match /Practitioners/{practitionerId} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+      allow delete: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+    match /practitioners/{practitionerId} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+      allow delete: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+
+    // AdminConfig Collection: Read/write by platform owner
+    match /AdminConfig/{configId} {
+      allow read: if true;
+      allow write: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+
+    // Global public read fallback for stats, aggregations and public collections
+    match /{document=**} {
+      allow read: if true;
+      allow create, update: if request.auth != null;
+      allow delete: if request.auth != null && (request.auth.token.email == 'parth.ayurnexus@gmail.com' || request.auth.token.email == 'owner@ayurnexus.org');
+    }
+  }
+}

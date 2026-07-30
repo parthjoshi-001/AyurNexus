@@ -1,443 +1,470 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { motion, AnimatePresence } from 'motion/react';
-import { 
-  ShieldCheck, 
-  Search, 
-  FileText, 
-  CheckCircle2, 
-  ArrowRight, 
-  Users, 
-  Sparkles,
-  ChevronDown,
-  Stethoscope,
-  ChevronRight,
-  TrendingUp,
-  Award,
-  BookOpen
-} from 'lucide-react';
+import { motion } from 'motion/react';
+import { collection, query, where, getCountFromServer, getDocs, onSnapshot } from 'firebase/firestore';
+import { db } from '../../lib/firebaseConfig';
+
+interface AnimatedStatCounterProps {
+  targetValue: number;
+  isLoading: boolean;
+}
+
+const AnimatedStatCounter: React.FC<AnimatedStatCounterProps> = ({
+  targetValue,
+  isLoading,
+}) => {
+  const [currentVal, setCurrentVal] = useState<number>(0);
+  const [hasIntersected, setHasIntersected] = useState<boolean>(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Trigger animation when element intersects viewport
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const [entry] = entries;
+        if (entry.isIntersecting && !hasIntersected) {
+          setHasIntersected(true);
+        }
+      },
+      { threshold: 0.15 }
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasIntersected]);
+
+  // Count-up animation with 1500ms duration & ease-out timing
+  useEffect(() => {
+    if (!hasIntersected || isLoading) return;
+    if (targetValue <= 0) {
+      setCurrentVal(0);
+      return;
+    }
+
+    const duration = 1500; // Exactly 1500ms
+    let startTime: number | null = null;
+    let animationFrameId: number;
+
+    const step = (timestamp: number) => {
+      if (!startTime) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const progress = Math.min(elapsed / duration, 1);
+
+      // Ease-out cubic curve: slows down naturally as it approaches final number
+      const easeOut = 1 - Math.pow(1 - progress, 3);
+      const valueNow = Math.floor(easeOut * targetValue);
+
+      setCurrentVal(valueNow);
+
+      if (progress < 1) {
+        animationFrameId = requestAnimationFrame(step);
+      } else {
+        setCurrentVal(targetValue);
+      }
+    };
+
+    animationFrameId = requestAnimationFrame(step);
+
+    return () => {
+      cancelAnimationFrame(animationFrameId);
+    };
+  }, [hasIntersected, isLoading, targetValue]);
+
+  // Remove the "+" sign at the end if the real count is below 1,000
+  const suffix = targetValue >= 1000 ? '+' : '';
+
+  if (isLoading) {
+    return (
+      <div ref={containerRef} className="mt-4 flex items-center h-12">
+        <div className="h-9 w-28 bg-slate-200/80 animate-pulse rounded-lg" />
+      </div>
+    );
+  }
+
+  return (
+    <div 
+      ref={containerRef} 
+      className="text-4xl sm:text-5xl font-semibold text-[#333333] tracking-tight mt-4"
+    >
+      {currentVal.toLocaleString()}{suffix}
+    </div>
+  );
+};
 
 export const LandingPage: React.FC = () => {
-  const { setActiveTab, openCaseDetail, cases, doctors } = useApp();
-  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const { setActiveTab, cases, doctors } = useApp();
+  const [hoveredCard, setHoveredCard] = useState<number | null>(null);
 
-  const popularDiseases = [
-    { name: 'Gridhrasi (Sciatica)', category: 'Vatavyadhi', count: '1 Case' },
-    { name: 'Sandhigata Vata', category: 'Vatavyadhi', count: 'Demonstration' },
-    { name: 'Amavata', category: 'Rheumatoid Arthritis', count: 'Demonstration' },
-    { name: 'Grahani Roga', category: 'Digestive Disorders', count: 'Demonstration' },
-  ];
+  // Real-time Firestore state variables bound directly to database collections
+  const [totalCases, setTotalCases] = useState<number>(0);
+  const [totalDoctors, setTotalDoctors] = useState<number>(0);
+  const [isLoadingStats, setIsLoadingStats] = useState<boolean>(true);
 
-  const faqs = [
-    {
-      q: "Who is eligible to upload treatment cases on AyurNexus?",
-      a: "Only verified Ayurvedic doctors possessing a valid BAMS, MD, MS, or PhD degree and registered with an official state or national Medical Council can upload cases. Every registration undergoes manual document verification by platform admins before uploading privileges are unlocked."
-    },
-    {
-      q: "Does AyurNexus use AI to recommend or generate Ayurvedic treatments?",
-      a: "Strictly NO. AyurNexus enforces zero AI alteration, recommendation, or synthesis of treatments. Every single case study is 100% human-documented from real clinical practice by verified doctors. AI is never used to invent or modify medical data."
-    },
-    {
-      q: "How are patient privacy and de-identification handled?",
-      a: "All cases must adhere to strict clinical privacy protocols. Patient names, exact addresses, and personal identification numbers are strictly stripped. Only age, gender, occupation, region, and clinical parameters are documented along with mandatory signed consent."
-    },
-    {
-      q: "What is the 10-Step Clinical Standardization framework?",
-      a: "To ensure research-grade documentation, AyurNexus structures every case study across 10 structured clinical phases: Disease Identification, Patient Parameters, Ashtavidha & Dashavidha Pariksha, History & Lab Diagnostics, Differential Diagnosis, Multi-Phase Treatment Timeline, Follow-up Logs, Objective Outcome Metrics (Pain/ROM), Private Notes, and Verified Attachments."
-    },
-    {
-      q: "Can non-doctors access clinical treatment details on AyurNexus?",
-      a: "Guests can view public case overviews and research summaries. However, full dosage parameters, formulation compositions, and private clinical discussions are reserved for verified practitioners to ensure safe medical reference."
+  // Real-time Firestore listeners for live database counts
+  useEffect(() => {
+    let isMounted = true;
+    setIsLoadingStats(true);
+
+    let unsubCases: (() => void) | null = null;
+    let unsubDoctors: (() => void) | null = null;
+
+    try {
+      // Query 1: Live Published Cases Count
+      const casesQuery = query(collection(db, 'Cases'), where('status', '==', 'published'));
+      unsubCases = onSnapshot(
+        casesQuery, 
+        (snapshot) => {
+          if (isMounted) {
+            setTotalCases(snapshot.size);
+            setIsLoadingStats(false);
+          }
+        }, 
+        (err) => {
+          console.warn('Cases published filter notice, trying collection listener:', err);
+          try {
+            const casesColl = collection(db, 'Cases');
+            unsubCases = onSnapshot(
+              casesColl, 
+              (snapshot) => {
+                if (isMounted) {
+                  setTotalCases(snapshot.size);
+                  setIsLoadingStats(false);
+                }
+              },
+              (err2) => {
+                console.warn('Cases collection listener notice:', err2);
+                if (isMounted) {
+                  setTotalCases(cases.length || 0);
+                  setIsLoadingStats(false);
+                }
+              }
+            );
+          } catch (e2) {
+            console.warn('Cases collection fallback error:', e2);
+            if (isMounted) {
+              setTotalCases(cases.length || 0);
+              setIsLoadingStats(false);
+            }
+          }
+        }
+      );
+
+      // Query 2: Live Verified Doctors Count
+      const docQuery = query(collection(db, 'Practitioners'), where('is_verified', '==', true));
+      unsubDoctors = onSnapshot(
+        docQuery, 
+        (snapshot) => {
+          if (isMounted) {
+            setTotalDoctors(snapshot.size);
+            setIsLoadingStats(false);
+          }
+        }, 
+        (err) => {
+          console.warn('LandingPage practitioners listener notice, trying collection listener:', err);
+          try {
+            const docColl = collection(db, 'Practitioners');
+            unsubDoctors = onSnapshot(
+              docColl,
+              (snapshot) => {
+                if (isMounted) {
+                  setTotalDoctors(snapshot.size);
+                  setIsLoadingStats(false);
+                }
+              },
+              (err2) => {
+                console.warn('Practitioners collection listener notice:', err2);
+                if (isMounted) {
+                  setTotalDoctors(doctors.length || 0);
+                  setIsLoadingStats(false);
+                }
+              }
+            );
+          } catch (e2) {
+            console.warn('Practitioners fallback error:', e2);
+            if (isMounted) {
+              setTotalDoctors(doctors.length || 0);
+              setIsLoadingStats(false);
+            }
+          }
+        }
+      );
+    } catch (e) {
+      console.warn('LandingPage onSnapshot setup error:', e);
+      setIsLoadingStats(false);
     }
-  ];
 
-  // Motion Variants
+    return () => {
+      isMounted = false;
+      if (unsubCases) unsubCases();
+      if (unsubDoctors) unsubDoctors();
+    };
+  }, []);
+
+  // Stagger animation container
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
       transition: {
         staggerChildren: 0.12,
-        delayChildren: 0.1
-      }
-    }
+        delayChildren: 0.1,
+      },
+    },
   };
 
-  const itemVariants = {
-    hidden: { opacity: 0, y: 20 },
-    visible: { 
-      opacity: 1, 
+  const heroItemVariants = {
+    hidden: { opacity: 0, y: 40 },
+    visible: {
+      opacity: 1,
       y: 0,
-      transition: { duration: 0.5, ease: [0.16, 1, 0.3, 1] }
-    }
+      transition: {
+        duration: 0.7,
+        ease: [0.16, 1, 0.3, 1] as const,
+      },
+    },
+  };
+
+  const cardItemVariants = {
+    hidden: { opacity: 0, y: 40 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: {
+        duration: 0.7,
+        ease: [0.16, 1, 0.3, 1] as const,
+      },
+    },
   };
 
   return (
-    <div className="min-h-screen bg-mesh-pattern text-[#1C1917] selection:bg-[#D97706]/20">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden pt-12 pb-20 md:pt-24 md:pb-32 border-b border-[#E5DFC9]">
-        {/* Subtle background ambient aura */}
-        <div className="absolute top-10 left-1/2 -translate-x-1/2 w-[600px] h-[400px] bg-gradient-to-tr from-emerald-500/10 via-amber-500/10 to-transparent rounded-full blur-3xl pointer-events-none animate-ambient-glow" />
+    <div className="min-h-[calc(100vh-80px)] bg-[#F8F9FA] text-[#333333] flex flex-col justify-center relative overflow-hidden px-6 sm:px-8 lg:px-12 py-16 sm:py-20 transition-colors">
+      
+      {/* Background Minimal Abstract Vector Curves & Patterns */}
+      <svg
+        className="absolute inset-0 w-full h-full pointer-events-none z-0 opacity-60"
+        viewBox="0 0 1440 900"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        {/* Top Left Elliptical Arc */}
+        <path
+          d="M -200 150 C 200 50, 400 300, 600 100 C 800 -100, 1100 250, 1500 50"
+          stroke="#CBD5E1"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M -100 350 C 300 200, 500 550, 900 200 C 1200 0, 1400 400, 1600 200"
+          stroke="#CBD5E1"
+          strokeWidth="1.2"
+        />
+        
+        {/* Bottom Sweeping Arc */}
+        <path
+          d="M -100 700 C 400 850, 800 600, 1200 800 C 1350 880, 1500 750, 1600 700"
+          stroke="#CBD5E1"
+          strokeWidth="1.5"
+        />
 
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-          <motion.div 
-            variants={containerVariants}
-            initial="hidden"
-            animate="visible"
-            className="text-center max-w-4xl mx-auto space-y-6"
+        {/* Concentric Circle Accents on Left */}
+        <circle cx="100" cy="450" r="350" stroke="#E2E8F0" strokeWidth="1" />
+        <circle cx="100" cy="450" r="550" stroke="#E2E8F0" strokeWidth="1" />
+
+        {/* Concentric Circle Accents on Right */}
+        <circle cx="1340" cy="450" r="400" stroke="#E2E8F0" strokeWidth="1" />
+      </svg>
+
+      {/* Top Right Subtle Dot Grid */}
+      <div className="absolute top-16 right-12 z-0 pointer-events-none hidden sm:block opacity-35">
+        <div className="grid grid-cols-4 gap-2.5">
+          {Array.from({ length: 12 }).map((_, i) => (
+            <div key={i} className="w-1.5 h-1.5 rounded-full bg-slate-300" />
+          ))}
+        </div>
+      </div>
+
+      <div className="max-w-6xl mx-auto w-full relative z-10 space-y-16 sm:space-y-20">
+        
+        {/* Hero Section */}
+        <motion.div
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="text-center max-w-4xl mx-auto space-y-6"
+        >
+          {/* Main Heading */}
+          <motion.h1
+            variants={heroItemVariants}
+            className="text-4xl sm:text-5xl lg:text-6xl font-serif tracking-tight text-[#333333] leading-[1.12]"
           >
-            {/* Verified Badge */}
-            <motion.div variants={itemVariants} className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full glass-panel-gold text-[#064E3B] text-xs font-semibold tracking-wide shadow-xs">
-              <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>100% Verified Ayurvedic Doctor Network</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping ml-1" />
-            </motion.div>
+            Verified Clinical Intelligence <br className="hidden sm:inline" />
+            for Ayurveda
+          </motion.h1>
 
-            {/* Main Title */}
-            <motion.h1 variants={itemVariants} className="font-serif text-5xl sm:text-6xl lg:text-7xl font-bold tracking-tight text-[#064E3B] leading-[1.1]">
-              Ayur<span className="text-[#D97706]">Nexus</span>
-            </motion.h1>
+          {/* Sub-heading */}
+          <motion.p
+            variants={heroItemVariants}
+            className="text-base sm:text-lg text-[#4A4A4A] font-normal leading-relaxed max-w-2xl mx-auto"
+          >
+            World's largest structured clinical knowledge network powered by verified Ayurvedic practitioners.
+          </motion.p>
+        </motion.div>
 
-            {/* Tagline */}
-            <motion.p variants={itemVariants} className="font-serif text-2xl sm:text-3xl text-[#1C1917] font-medium tracking-tight">
-              Connecting Clinical Wisdom in Ayurveda
-            </motion.p>
-
-            <motion.p variants={itemVariants} className="text-base sm:text-lg text-[#57534E] leading-relaxed max-w-2xl mx-auto font-normal">
-              The world's first dedicated clinical knowledge repository where verified Ayurvedic doctors upload, search, and learn from real, successful treatment cases.
-            </motion.p>
-
-            {/* Strict Integrity Callout */}
-            <motion.div variants={itemVariants} className="py-3 px-5 glass-panel rounded-2xl inline-block text-xs text-[#78716C] shadow-xs border border-[#E5DFC9]">
-              <span className="font-bold text-[#D97706] uppercase tracking-wider text-[10px] block mb-0.5">Strict Clinical Mandate</span>
-              Zero AI Treatment Generation. Zero Synthetic Cases. Only Real Peer-Verified Doctor Experiences.
-            </motion.div>
-
-            {/* Call to Action Buttons */}
-            <motion.div variants={itemVariants} className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4">
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => setActiveTab('register')}
-                className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-[#064E3B] text-white font-semibold hover:bg-[#047857] shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group"
-              >
-                <span>Register as Doctor</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform text-[#F59E0B]" />
-              </motion.button>
-
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => setActiveTab('login')}
-                className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-white text-[#1C1917] font-medium border border-[#E5DFC9] hover:bg-[#F3EFE6] shadow-sm transition-all flex items-center justify-center gap-2"
-              >
-                <span>Doctor Login</span>
-              </motion.button>
-
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                onClick={() => setActiveTab('search')}
-                className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-[#D97706]/15 text-[#B45309] font-bold border border-[#D97706]/30 hover:bg-[#D97706]/25 shadow-sm transition-all flex items-center justify-center gap-2"
-              >
-                <Search className="w-4 h-4 text-[#D97706]" />
-                <span>Search Cases</span>
-              </motion.button>
-            </motion.div>
-
-            {/* Stats Bar */}
-            <motion.div variants={itemVariants} className="pt-10 grid grid-cols-2 md:grid-cols-4 gap-4 text-left max-w-4xl mx-auto">
-              <div className="glass-panel p-5 rounded-2xl border border-[#E5DFC9] luxury-card">
-                <div className="text-3xl font-bold font-serif text-[#064E3B]">{doctors.length}</div>
-                <div className="text-xs font-medium text-[#78716C] mt-1">Verified BAMS/MD Doctor</div>
-              </div>
-              <div className="glass-panel p-5 rounded-2xl border border-[#E5DFC9] luxury-card">
-                <div className="text-3xl font-bold font-serif text-[#D97706]">{cases.length}</div>
-                <div className="text-xs font-medium text-[#78716C] mt-1">Documented Clinical Case</div>
-              </div>
-              <div className="glass-panel p-5 rounded-2xl border border-[#E5DFC9] luxury-card">
-                <div className="text-3xl font-bold font-serif text-[#064E3B]">100%</div>
-                <div className="text-xs font-medium text-[#78716C] mt-1">Manual Credential Verification</div>
-              </div>
-              <div className="glass-panel p-5 rounded-2xl border border-[#E5DFC9] luxury-card">
-                <div className="text-3xl font-bold font-serif text-[#1C1917]">10-Step</div>
-                <div className="text-xs font-medium text-[#78716C] mt-1">Research Case Standard</div>
-              </div>
-            </motion.div>
-
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Popular Disease Shortcuts */}
-      <section className="py-8 bg-[#F3EFE6]/50 border-b border-[#E5DFC9]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-none">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#064E3B] shrink-0 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-[#D97706]" /> Popular Clinical Topics:
-            </span>
-            {popularDiseases.map((item, idx) => (
-              <button
-                key={idx}
-                onClick={() => setActiveTab('search')}
-                className="shrink-0 px-3.5 py-1.5 rounded-full bg-white/80 border border-[#E5DFC9] text-xs font-medium text-[#1C1917] hover:border-[#D97706] hover:bg-white transition flex items-center gap-2 shadow-xs group"
-              >
-                <span className="font-semibold text-[#064E3B] group-hover:text-[#D97706]">{item.name}</span>
-                <span className="text-[10px] text-[#78716C]">({item.count})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Featured Clinical Cases Preview */}
-      <section className="py-20 border-b border-[#E5DFC9]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between mb-12 gap-4">
+        {/* Interactive Cards Section: 3 Identical Horizontally Aligned Cards */}
+        <motion.div
+          variants={containerVariants}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 max-w-5xl mx-auto"
+        >
+          {/* Card 1: Cases */}
+          <motion.div
+            variants={cardItemVariants}
+            onMouseEnter={() => setHoveredCard(1)}
+            onMouseLeave={() => setHoveredCard(null)}
+            onClick={() => setActiveTab('search')}
+            style={{
+              transformStyle: 'preserve-3d',
+              perspective: '1000px',
+            }}
+            animate={{
+              y: hoveredCard === 1 ? -12 : 0,
+              rotateX: hoveredCard === 1 ? 2.5 : 0,
+              rotateY: hoveredCard === 1 ? -2.5 : 0,
+              boxShadow: hoveredCard === 1 
+                ? '0 25px 45px -12px rgba(0, 0, 0, 0.08), 0 0 1px rgba(0, 0, 0, 0.04)' 
+                : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
+            }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+          >
             <div>
-              <div className="text-xs font-bold uppercase tracking-widest text-[#D97706] mb-1 flex items-center gap-1.5">
-                <BookOpen className="w-4 h-4 text-[#064E3B]" /> Verified Clinical Wisdom
-              </div>
-              <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#1C1917]">Recent Verified Case Studies</h2>
-              <p className="text-sm text-[#78716C] mt-1">Explore real successful treatments documented by verified Ayurvedic practitioners.</p>
-            </div>
-            <button
-              onClick={() => setActiveTab('search')}
-              className="text-sm font-semibold text-[#064E3B] hover:text-[#047857] flex items-center gap-1 transition"
-            >
-              <span>Explore Repository Directory</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            {cases.slice(0, 3).map((c, idx) => (
-              <motion.div 
-                key={c.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: idx * 0.1, duration: 0.5 }}
-                onClick={() => openCaseDetail(c.id)}
-                className="glass-panel rounded-2xl border border-[#E5DFC9] p-6 luxury-card cursor-pointer flex flex-col justify-between group"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="px-3 py-1 rounded-full bg-[#064E3B]/10 text-[#064E3B] text-[11px] font-bold">
-                      {c.disease.category}
-                    </span>
-                    <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-semibold flex items-center gap-1 border border-emerald-300">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      {c.outcome.outcomeCategory}
-                    </span>
-                  </div>
-
-                  <h3 className="font-serif text-xl font-bold text-[#1C1917] group-hover:text-[#064E3B] transition line-clamp-2 leading-snug">
-                    {c.title}
-                  </h3>
-
-                  <div className="mt-4 text-xs text-[#57534E] space-y-1.5 bg-[#FAF8F5] p-3 rounded-xl border border-[#E5DFC9]/50">
-                    <p><span className="font-semibold text-[#1C1917]">Modern Equivalent:</span> {c.disease.modernName}</p>
-                    <p><span className="font-semibold text-[#1C1917]">Prakriti:</span> {c.assessment.prakriti} | <span className="font-semibold text-[#1C1917]">Dosha:</span> {c.assessment.dosha}</p>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-[#E5DFC9] flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <img 
-                      src={c.doctorAvatar} 
-                      alt={c.doctorName}
-                      className="w-8 h-8 rounded-full object-cover border border-[#D97706]/60 shadow-xs" 
-                    />
-                    <div>
-                      <div className="text-xs font-bold text-[#1C1917] flex items-center gap-1">
-                        {c.doctorName}
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      </div>
-                      <div className="text-[10px] text-[#78716C]">{c.doctorQualification}</div>
-                    </div>
-                  </div>
-                  <span className="text-xs font-semibold text-[#D97706] group-hover:translate-x-1 transition-transform">
-                    View Case →
-                  </span>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Core Features */}
-      <section className="py-20 bg-[#F3EFE6]/60 border-b border-[#E5DFC9]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-16 space-y-3">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#D97706]">Engineered for Clinical Precision</span>
-            <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#1C1917]">Platform Core Standards</h2>
-            <p className="text-sm text-[#78716C]">
-              Built to uphold the highest medical standards of classical Ayurvedic practice and modern observational research.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="glass-panel p-8 rounded-2xl border border-[#E5DFC9] luxury-card space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#064E3B] text-white flex items-center justify-center shadow-md">
-                <ShieldCheck className="w-6 h-6 text-[#F59E0B]" />
-              </div>
-              <h3 className="font-serif text-xl font-bold text-[#064E3B]">Strict Doctor Verification</h3>
-              <p className="text-xs text-[#57534E] leading-relaxed">
-                Zero open publishing. Admin team manually validates BAMS / MD / MS degrees and state medical council licenses before any doctor can submit clinical treatment cases.
-              </p>
+              <span className="text-base font-normal text-[#6C757D] block">
+                Cases
+              </span>
+              <AnimatedStatCounter 
+                targetValue={totalCases} 
+                isLoading={isLoadingStats} 
+              />
             </div>
 
-            <div className="glass-panel p-8 rounded-2xl border border-[#E5DFC9] luxury-card space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#0F172A] text-[#F59E0B] flex items-center justify-center shadow-md">
-                <FileText className="w-6 h-6" />
-              </div>
-              <h3 className="font-serif text-xl font-bold text-[#064E3B]">10-Step Case Standardization</h3>
-              <p className="text-xs text-[#57534E] leading-relaxed">
-                Document patients comprehensively with Ashtavidha Pariksha, Dashavidha Pariksha, Panchakarma schedules, daily medicine dosages, follow-up logs, and before/after objective metrics.
-              </p>
+            {/* Minimal Faded Grey Sparkline Graph */}
+            <div className="w-full h-14 relative flex items-end pt-2">
+              <svg className="w-full h-full text-slate-300" viewBox="0 0 200 40" fill="none">
+                <path
+                  d="M 0 35 Q 40 32, 70 28 T 130 18 T 190 6"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <circle cx="190" cy="6" r="3.5" fill="white" stroke="currentColor" strokeWidth="2" />
+              </svg>
+            </div>
+          </motion.div>
+
+          {/* Card 2: Verified Doctors */}
+          <motion.div
+            variants={cardItemVariants}
+            onMouseEnter={() => setHoveredCard(2)}
+            onMouseLeave={() => setHoveredCard(null)}
+            onClick={() => setActiveTab('community')}
+            style={{
+              transformStyle: 'preserve-3d',
+              perspective: '1000px',
+            }}
+            animate={{
+              y: hoveredCard === 2 ? -12 : 0,
+              rotateX: hoveredCard === 2 ? 2.5 : 0,
+              rotateY: hoveredCard === 2 ? -2.5 : 0,
+              boxShadow: hoveredCard === 2 
+                ? '0 25px 45px -12px rgba(0, 0, 0, 0.08), 0 0 1px rgba(0, 0, 0, 0.04)' 
+                : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
+            }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+          >
+            <div>
+              <span className="text-base font-normal text-[#6C757D] block">
+                Verified Doctors
+              </span>
+              <AnimatedStatCounter 
+                targetValue={totalDoctors} 
+                isLoading={isLoadingStats} 
+              />
             </div>
 
-            <div className="glass-panel p-8 rounded-2xl border border-[#E5DFC9] luxury-card space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#064E3B] text-white flex items-center justify-center shadow-md">
-                <Search className="w-6 h-6 text-[#F59E0B]" />
-              </div>
-              <h3 className="font-serif text-xl font-bold text-[#064E3B]">Multi-Dimensional Search</h3>
-              <p className="text-xs text-[#57534E] leading-relaxed">
-                Filter treatment cases instantly by Ayurvedic Disease name, Modern Disease name, Medicine used, Prakriti, Dosha, Agni, Patient Age, and Outcome category.
-              </p>
+            {/* Minimal Faded Grey Wave/Graph Design */}
+            <div className="w-full h-14 relative flex items-end pt-2">
+              <svg className="w-full h-full text-slate-300" viewBox="0 0 200 40" fill="none">
+                <path
+                  d="M 0 30 Q 30 18, 60 28 T 120 18 T 180 25 L 190 22"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+                <circle cx="190" cy="22" r="3.5" fill="white" stroke="currentColor" strokeWidth="2" />
+              </svg>
             </div>
-          </div>
-        </div>
-      </section>
+          </motion.div>
 
-      {/* Why AyurNexus Comparison */}
-      <section className="py-20 border-b border-[#E5DFC9]">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-12 space-y-3">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#D97706]">Clinical Trust Comparison</span>
-            <h2 className="font-serif text-3xl font-bold text-[#1C1917]">Why AyurNexus vs Open Forums</h2>
-          </div>
-
-          <div className="glass-panel rounded-2xl border border-[#E5DFC9] overflow-hidden shadow-lg">
-            <div className="grid grid-cols-3 bg-[#0F172A] text-white p-4.5 text-xs font-bold uppercase tracking-wider">
-              <div>Clinical Dimension</div>
-              <div className="text-emerald-400 flex items-center gap-1">
-                <ShieldCheck className="w-4 h-4 text-emerald-400" /> AyurNexus Platform
-              </div>
-              <div className="text-red-400">Unverified Social / Forums</div>
+          {/* Card 3: Join the Community */}
+          <motion.div
+            variants={cardItemVariants}
+            onMouseEnter={() => setHoveredCard(3)}
+            onMouseLeave={() => setHoveredCard(null)}
+            onClick={() => setActiveTab('login')}
+            style={{
+              transformStyle: 'preserve-3d',
+              perspective: '1000px',
+            }}
+            animate={{
+              y: hoveredCard === 3 ? -12 : 0,
+              rotateX: hoveredCard === 3 ? 2.5 : 0,
+              rotateY: hoveredCard === 3 ? -2.5 : 0,
+              boxShadow: hoveredCard === 3 
+                ? '0 25px 45px -12px rgba(0, 0, 0, 0.08), 0 0 1px rgba(0, 0, 0, 0.04)' 
+                : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
+            }}
+            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+          >
+            <div>
+              <span className="text-base font-normal text-[#6C757D] block">
+                Join the Community
+              </span>
             </div>
 
-            <div className="divide-y divide-[#E5DFC9] text-xs">
-              <div className="grid grid-cols-3 p-4 items-center hover:bg-white/50 transition">
-                <div className="font-bold text-[#1C1917]">Author Identity</div>
-                <div className="text-[#047857] font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> 100% Verified Medical License
-                </div>
-                <div className="text-red-600 font-medium">Anonymous / Unverified Users</div>
-              </div>
-
-              <div className="grid grid-cols-3 p-4 items-center hover:bg-white/50 transition">
-                <div className="font-bold text-[#1C1917]">AI Content Generation</div>
-                <div className="text-[#047857] font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Zero AI Modification (Human Only)
-                </div>
-                <div className="text-red-600 font-medium">Unfiltered Hallucinated Text</div>
-              </div>
-
-              <div className="grid grid-cols-3 p-4 items-center hover:bg-white/50 transition">
-                <div className="font-bold text-[#1C1917]">Case Data Completeness</div>
-                <div className="text-[#047857] font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> 10-Step Standardized Report
-                </div>
-                <div className="text-red-600 font-medium">Fragmented anecdotal posts</div>
-              </div>
-
-              <div className="grid grid-cols-3 p-4 items-center hover:bg-white/50 transition">
-                <div className="font-bold text-[#1C1917]">Ayurvedic Assessment</div>
-                <div className="text-[#047857] font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Prakriti, Agni, Samprapti logged
-                </div>
-                <div className="text-red-600 font-medium">Missing diagnostic parameters</div>
-              </div>
+            {/* Subtle Minimalist Geometric Line Design */}
+            <div className="w-full h-28 relative flex items-end pt-2">
+              <svg className="w-full h-full text-slate-200" viewBox="0 0 200 80" fill="none">
+                <path
+                  d="M 30 70 Q 100 65, 180 30"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="M 50 75 Q 110 50, 190 20"
+                  stroke="currentColor"
+                  strokeWidth="1"
+                  strokeDasharray="3 3"
+                />
+                <path
+                  d="M 80 80 Q 130 55, 170 40"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+                <circle cx="180" cy="30" r="2.5" fill="currentColor" />
+                <circle cx="190" cy="20" r="2" fill="currentColor" />
+                <circle cx="170" cy="40" r="2" fill="currentColor" />
+                <circle cx="80" cy="60" r="2.5" fill="currentColor" />
+              </svg>
             </div>
-          </div>
-        </div>
-      </section>
+          </motion.div>
+        </motion.div>
 
-      {/* FAQ Accordion Section */}
-      <section className="py-20 bg-[#F3EFE6]/40 border-b border-[#E5DFC9]">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center mb-12 space-y-3">
-            <span className="text-xs font-bold uppercase tracking-widest text-[#D97706]">Frequently Asked Questions</span>
-            <h2 className="font-serif text-3xl font-bold text-[#1C1917]">Everything You Need to Know</h2>
-          </div>
-
-          <div className="space-y-4">
-            {faqs.map((faq, idx) => (
-              <div 
-                key={idx}
-                className="glass-panel rounded-2xl border border-[#E5DFC9] overflow-hidden transition"
-              >
-                <button
-                  onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}
-                  className="w-full text-left p-5 flex items-center justify-between gap-4 focus:outline-none"
-                >
-                  <span className="font-serif font-bold text-base text-[#064E3B]">{faq.q}</span>
-                  <ChevronDown className={`w-5 h-5 text-[#D97706] transition-transform duration-300 ${openFaqIndex === idx ? 'rotate-180' : ''}`} />
-                </button>
-                <AnimatePresence>
-                  {openFaqIndex === idx && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="px-5 pb-5 text-xs text-[#57534E] leading-relaxed border-t border-[#E5DFC9]"
-                    >
-                      <p className="mt-3 font-normal">{faq.a}</p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Bottom CTA Banner */}
-      <section className="py-20 bg-[#0A1118] text-[#FAF8F5] relative overflow-hidden">
-        <div className="max-w-5xl mx-auto px-4 text-center space-y-6 relative z-10">
-          <div className="w-14 h-14 rounded-2xl bg-[#064E3B] text-[#F59E0B] flex items-center justify-center mx-auto shadow-xl border border-emerald-600/30">
-            <Stethoscope className="w-7 h-7" />
-          </div>
-          <h2 className="font-serif text-3xl sm:text-5xl font-bold text-white tracking-tight">
-            Are You a Registered Ayurvedic Practitioner?
-          </h2>
-          <p className="text-sm sm:text-base text-slate-400 max-w-2xl mx-auto leading-relaxed">
-            Join registered BAMS, MD, and PhD practitioners documenting clinical outcomes and advancing evidence-based Ayurvedic practice together.
-          </p>
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setActiveTab('register')}
-              className="px-8 py-3.5 rounded-xl bg-[#D97706] text-white font-bold hover:bg-[#B45309] shadow-lg transition"
-            >
-              Apply for Doctor Verification
-            </motion.button>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setActiveTab('search')}
-              className="px-8 py-3.5 rounded-xl bg-slate-800 text-white font-medium hover:bg-slate-700 border border-slate-700 transition"
-            >
-              Browse Case Repository
-            </motion.button>
-          </div>
-        </div>
-      </section>
+      </div>
     </div>
   );
 };
-

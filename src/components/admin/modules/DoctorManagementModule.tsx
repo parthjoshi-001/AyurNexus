@@ -74,13 +74,16 @@ export const DoctorManagementModule: React.FC = () => {
       );
       alert(`Temporary reset credentials sent to ${selectedDoctorForAction.email}`);
     } else if (actionModalType === 'DELETE') {
-      addAuditLog(
-        'DOCTOR_ACCOUNT_DELETED',
-        'ADMIN',
-        'CRITICAL',
-        `Doctor record ${selectedDoctorForAction.fullName} deleted permanently from registry.`
-      );
-      alert(`Doctor account ${selectedDoctorForAction.fullName} removed.`);
+      if (window.confirm(`Are you sure you want to permanently delete doctor record for ${selectedDoctorForAction.fullName}? This cannot be undone.`)) {
+        deleteDoctor(selectedDoctorForAction.id);
+        addAuditLog(
+          'DOCTOR_ACCOUNT_DELETED',
+          'ADMIN',
+          'CRITICAL',
+          `Doctor record ${selectedDoctorForAction.fullName} deleted permanently from registry.`
+        );
+        alert(`Doctor account ${selectedDoctorForAction.fullName} removed.`);
+      }
     }
 
     setActionModalType(null);
@@ -220,9 +223,19 @@ export const DoctorManagementModule: React.FC = () => {
                             setActionModalType('SUSPEND');
                           }}
                           title="Suspend Doctor"
-                          className="p-1.5 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 rounded-lg transition"
+                          className="p-1.5 bg-slate-100 hover:bg-amber-50 text-slate-700 hover:text-amber-800 rounded-lg transition"
                         >
                           <Ban className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setSelectedDoctorForAction(doc);
+                            setActionModalType('DELETE');
+                          }}
+                          title="Delete Doctor Record"
+                          className="p-1.5 bg-slate-100 hover:bg-red-50 text-slate-700 hover:text-red-700 rounded-lg transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>

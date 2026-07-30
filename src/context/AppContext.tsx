@@ -1,4 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { db } from '../lib/firebaseConfig';
+import { collection, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
 import { 
   ClinicalCase, 
   DoctorProfile, 
@@ -26,7 +28,7 @@ import { generateOTPCode } from '../lib/security';
 export const OWNER_EMAIL = (
   (typeof import.meta !== 'undefined' && (import.meta as any).env && ((import.meta as any).env.VITE_OWNER_EMAIL || (import.meta as any).env.OWNER_EMAIL)) ||
   (typeof process !== 'undefined' && process.env && (process.env.VITE_OWNER_EMAIL || process.env.OWNER_EMAIL)) ||
-  'owner@ayurnexus.org'
+  'parth.ayurnexus@gmail.com'
 ).toLowerCase();
 
 interface AppContextType {
@@ -226,6 +228,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => { localStorage.setItem('ayurnexus_supportTickets', JSON.stringify(supportTickets)); }, [supportTickets]);
   useEffect(() => { localStorage.setItem('ayurnexus_announcements', JSON.stringify(announcements)); }, [announcements]);
 
+  // Live Firestore Cases Synchronization via onSnapshot
+  useEffect(() => {
+    try {
+      const casesRef = collection(db, 'Cases');
+      const unsubscribe = onSnapshot(casesRef, (snapshot) => {
+        const firestoreCasesMap = new Map<string, ClinicalCase>();
+        snapshot.docs.forEach((docSnap) => {
+          const data = docSnap.data();
+          const cleanLabUrl = data.labReportUrl || data.labReportImage || data.lab_report_image || '';
+          const diseaseImg = data.disease?.imageUrl || 'https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&q=80&w=800';
+
+          const caseObj: ClinicalCase = {
+            id: docSnap.id,
+            title: data.title || 'Untitled Clinical Case',
+            createdAt: data.createdAt || new Date().toISOString().split('T')[0],
+            updatedAt: data.updatedAt || new Date().toISOString().split('T')[0],
+            doctorId: data.doctorId || 'doc-1',
+            doctorName: data.doctorName || 'Dr. Practitioner',
+            doctorQualification: data.doctorQualification || 'BAMS',
+            doctorSpecialization: data.doctorSpecialization || 'Ayurvedic Medicine',
+            doctorAvatar: data.doctorAvatar || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&q=80&w=300',
+            doctorLocation: data.doctorLocation || 'India',
+            isVerifiedDoctor: data.isVerifiedDoctor ?? true,
+            status: data.status || 'published',
+            isFeatured: data.isFeatured || false,
+            disease: data.disease || { ayurvedicName: 'Gridhrasi', category: 'Vatavyadhi', imageUrl: diseaseImg },
+            patient: data.patient || { age: 40, gender: 'Male' },
+            assessment: data.assessment || { prakriti: 'Vata' },
+            history: data.history || { chiefComplaints: '' },
+            diagnosis: data.diagnosis || { ayurvedicDiagnosis: '' },
+            treatment: data.treatment || { medicines: [] },
+            followUps: data.followUps || [],
+            outcome: data.outcome || { functionalImprovement: '' },
+            personalNotes: data.personalNotes || {},
+            attachments: data.attachments || [],
+            hasPatientConsent: data.hasPatientConsent ?? true,
+            stats: data.stats || { views: 1, bookmarksCount: 0, likesCount: 0 },
+            comments: data.comments || [],
+            labReportUrl: cleanLabUrl,
+            labReportImage: cleanLabUrl,
+            lab_report_image: cleanLabUrl
+          } as any;
+          firestoreCasesMap.set(docSnap.id, caseObj);
+        });
+
+        if (snapshot.docs.length > 0) {
+          setCases(Array.from(firestoreCasesMap.values()));
+        }
+      }, (err) => {
+        console.warn('AppContext Cases onSnapshot notice:', err);
+      });
+
+      return () => unsubscribe();
+    } catch (err) {
+      console.warn('Firestore onSnapshot init error:', err);
+    }
+  }, []);
+
+  // Live Firestore Practitioners Synchronization via onSnapshot
+  useEffect(() => {
+    try {
+      const doctorsRef = collection(db, 'Practitioners');
+      const unsubscribe = onSnapshot(doctorsRef, (snapshot) => {
+        const liveDoctors: DoctorProfile[] = snapshot.docs.map((docSnap) => {
+          const data = docSnap.data();
+          return {
+            id: docSnap.id,
+            fullName: data.fullName || data.full_name || 'Dr. Practitioner',
+            email: data.email || '',
+            phone: data.phone || '',
+            qualification: data.qualification || 'BAMS',
+            registrationNumber: data.registrationNumber || data.medical_registration_number || '',
+            medicalCouncil: data.medicalCouncil || 'State Medical Council',
+            experienceYears: data.experienceYears ?? 5,
+            specialization: data.specialization || 'Ayurvedic Therapeutics',
+            hospitalClinic: data.hospitalClinic || 'Ayurvedic Medical Center',
+            bio: data.bio || '',
+            avatarUrl: data.avatarUrl || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&q=80&w=300',
+            location: data.location || 'India',
+            isVerified: data.isVerified ?? true,
+            verificationDate: data.verificationDate || new Date().toISOString().split('T')[0],
+            casesCount: data.casesCount ?? 0,
+            joinedDate: data.joinedDate || new Date().toISOString().split('T')[0]
+          };
+        });
+
+        if (snapshot.docs.length > 0) {
+          setDoctors(liveDoctors);
+        }
+      }, (err) => {
+        console.warn('AppContext Practitioners onSnapshot notice:', err);
+      });
+
+      return () => unsubscribe();
+    } catch (err) {
+      console.warn('Practitioners onSnapshot init error:', err);
+    }
+  }, []);
+
   const addAuditLog = (action: string, category: AuditLogEntry['category'], severity: AuditLogEntry['severity'], details: string) => {
     const newLog: AuditLogEntry = {
       id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -367,7 +468,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const validateInviteCode = (code: string): boolean => {
     if (!code) return false;
-    const found = systemConfig.inviteCodes?.find(c => c.code.trim().toUpperCase() === code.trim().toUpperCase() && !c.isUsed);
+    const cleanCode = code.trim().toUpperCase();
+    // 1. Global Master Code Override: AYURBETA@2026 is always valid and never burns
+    if (cleanCode === 'AYURBETA@2026') {
+      return true;
+    }
+    const found = systemConfig.inviteCodes?.find(c => {
+      const matchCode = c.code.trim().toUpperCase() === cleanCode;
+      if (!matchCode) return false;
+      return !c.isUsed || c.is_reusable || c.unlimited;
+    });
     return !!found;
   };
 
@@ -391,16 +501,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!inviteCode || !validateInviteCode(inviteCode)) {
         throw new Error('Invalid or already used Private Beta Invite Code. Please request an invite code from the platform owner.');
       }
-      setSystemConfig(prev => ({
-        ...prev,
-        inviteCodes: (prev.inviteCodes || []).map(c => c.code.trim().toUpperCase() === inviteCode.trim().toUpperCase() ? { ...c, isUsed: true, usedByEmail: doctorData.email } : c)
-      }));
+      const cleanCode = inviteCode.trim().toUpperCase();
+      // 2. Prevent Master Code / Reusable Code Invalidation
+      if (cleanCode !== 'AYURBETA@2026') {
+        setSystemConfig(prev => ({
+          ...prev,
+          inviteCodes: (prev.inviteCodes || []).map(c => {
+            if (c.code.trim().toUpperCase() === cleanCode) {
+              if (c.is_reusable || c.unlimited) return c;
+              return { ...c, isUsed: true, usedByEmail: doctorData.email };
+            }
+            return c;
+          })
+        }));
+      }
     }
 
     const newDoctor: DoctorProfile = {
       ...doctorData,
       id: `doc-pending-${Date.now()}`,
-      status: 'pending',
+      status: (doctorData as any).status || 'pending',
       followersCount: 0,
       viewsCount: 0,
       bookmarksCount: 0,
@@ -486,6 +606,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteDoctor = (doctorId: string) => {
+    deleteDoc(doc(db, 'Practitioners', doctorId)).catch(err => console.warn('Firestore doctor deleteDoc error:', err));
     setDoctors(prev => prev.filter(d => d.id !== doctorId));
     setPendingDoctors(prev => prev.filter(d => d.id !== doctorId));
     if (currentUser?.id === doctorId) {
@@ -534,7 +655,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       doctorAvatar: currentUser.avatarUrl,
       doctorLocation: `${currentUser.state}, ${currentUser.country}`,
       isVerifiedDoctor: true,
-      status: 'approved',
+      status: caseData.status || 'published',
       isFeatured: false,
       stats: { views: 1, bookmarksCount: 0, likesCount: 0 },
       comments: []
@@ -617,8 +738,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteCase = (caseId: string) => {
+    deleteDoc(doc(db, 'Cases', caseId)).catch(err => console.warn('Firestore case deleteDoc error:', err));
+    const targetCase = cases.find(c => c.id === caseId);
+    if (targetCase) {
+      setDoctors(prev => prev.map(d => d.id === targetCase.doctorId ? { ...d, casesUploadedCount: Math.max(0, d.casesUploadedCount - 1) } : d));
+      if (currentUser && currentUser.id === targetCase.doctorId) {
+        setCurrentUser(prev => prev ? { ...prev, casesUploadedCount: Math.max(0, prev.casesUploadedCount - 1) } : null);
+      }
+    }
     setCases(prev => prev.filter(c => c.id !== caseId));
-    addAuditLog('CASE_DELETED', 'ADMIN', 'CRITICAL', `Deleted clinical case study ID ${caseId}`);
+    setBookmarks(prev => prev.filter(id => id !== caseId));
+    setNotifications(prev => prev.filter(n => n.caseId !== caseId));
+    addAuditLog('CASE_DELETED', 'CASE', 'CRITICAL', `Deleted clinical case study ID ${caseId}`);
   };
 
   const toggleBookmark = (caseId: string) => {

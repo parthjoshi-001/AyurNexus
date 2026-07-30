@@ -2,30 +2,30 @@
 
 @layer base {
   :root {
-    --bg-canvas: #FAF8F5;
-    --text-main: #1F2937;
+    --bg-canvas: #FAFAFA;
+    --text-main: #333333;
     --primary-emerald: #064E3B;
     --emerald-accent: #047857;
     --primary-gold: #D97706;
     --gold-accent: #B45309;
-    --sand-neutral: #F3EFE6;
-    --sand-border: #E5DFC9;
+    --sand-neutral: #F5F5F5;
+    --sand-border: #E5E5E5;
   }
 
   .dark {
-    --bg-canvas: #090D16;
-    --text-main: #F1F5F9;
-    --primary-emerald: #10B981;
-    --emerald-accent: #34D399;
-    --primary-gold: #F59E0B;
-    --gold-accent: #FBBF24;
-    --sand-neutral: #1E293B;
-    --sand-border: #334155;
+    --bg-canvas: #FAFAFA;
+    --text-main: #333333;
+    --primary-emerald: #064E3B;
+    --emerald-accent: #047857;
+    --primary-gold: #D97706;
+    --gold-accent: #B45309;
+    --sand-neutral: #F5F5F5;
+    --sand-border: #E5E5E5;
   }
 
   body {
-    background-color: var(--bg-canvas);
-    color: var(--text-main);
+    background-color: #FAFAFA;
+    color: #333333;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     overflow-x: hidden;
@@ -35,7 +35,7 @@
 
 /* Custom Mesh & Ambient Background Pattern */
 .bg-mesh-pattern {
-  background-color: #FAF8F5;
+  background-color: #FAFAFA;
   background-image: 
     radial-gradient(at 15% 15%, rgba(6, 78, 59, 0.04) 0px, transparent 50%),
     radial-gradient(at 85% 20%, rgba(217, 119, 6, 0.05) 0px, transparent 50%),

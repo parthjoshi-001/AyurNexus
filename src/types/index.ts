@@ -1,6 +1,6 @@
 export type UserRole = 'guest' | 'doctor' | 'admin' | 'owner';
 
-export type DoctorVerificationStatus = 'pending' | 'verified' | 'rejected' | 'suspended';
+export type DoctorVerificationStatus = 'pending' | 'verified' | 'rejected' | 'suspended' | 'beta_bypass_unverified';
 
 export type QualificationType = 'BAMS' | 'MD (Ayurveda)' | 'MS (Ayurveda)' | 'PhD (Ayurveda)' | 'BAMS, MD' | 'Others';
 
@@ -12,14 +12,18 @@ export interface DoctorProfile {
   country: string;
   state: string;
   qualification: QualificationType;
-  registrationNumber: string;
+  registrationNumber?: string | null;
+  medical_registration_number?: string | null;
   medicalCouncil: string;
   experienceYears?: number;
   specialization?: string;
   hospitalClinic?: string;
-  degreeCertUrl?: string;
-  registrationCertUrl?: string;
-  govtIdUrl?: string;
+  degreeCertUrl?: string | null;
+  degree_certificate_url?: string | null;
+  registrationCertUrl?: string | null;
+  registration_certificate_url?: string | null;
+  govtIdUrl?: string | null;
+  government_id_url?: string | null;
   status: DoctorVerificationStatus;
   rejectionReason?: string;
   isSuspended?: boolean;
@@ -31,9 +35,12 @@ export interface DoctorProfile {
   casesUploadedCount: number;
   researchPapers?: Array<{ id: string; title: string; journal: string; year: number; linkUrl?: string }>;
   joinedDate: string;
-  isEmailVerified?: boolean;
-  isMobileOtpVerified?: boolean;
-  phone_verified?: boolean;
+  isEmailVerified?: boolean | null;
+  email_verified?: boolean | null;
+  isMobileOtpVerified?: boolean | null;
+  phone_otp_verified?: boolean | null;
+  phone_verified?: boolean | null;
+  beta_invite_code?: string | null;
   is2FAEnabled?: boolean;
   twoFAType?: 'AUTHENTICATOR' | 'SMS_OTP';
   lastLoginAt?: string;
@@ -78,8 +85,10 @@ export interface FollowUpEntry {
 export interface CaseAttachment {
   id: string;
   name: string;
+  fileName?: string;
   type: 'MRI' | 'X-Ray' | 'Blood Report' | 'PDF' | 'Image' | 'Consent Form' | 'Other';
   url: string;
+  fileUrl?: string;
   size: string;
   virusScanStatus?: 'CLEAN' | 'SCANNING' | 'FLAGGED';
 }
@@ -97,7 +106,7 @@ export interface CaseComment {
   isFlagged?: boolean;
 }
 
-export type CaseStatus = 'approved' | 'pending' | 'rejected' | 'archived';
+export type CaseStatus = 'approved' | 'pending' | 'rejected' | 'archived' | 'published';
 
 export interface ClinicalCase {
   id: string;
@@ -163,7 +172,7 @@ export interface ClinicalCase {
     historyOfPresentIllness: string;
     pastHistory?: string;
     familyHistory?: string;
-    investigations: Array<{ type: string; title: string; fileUrl?: string; date: string }>;
+    investigations: Array<{ type: string; title: string; fileUrl?: string; fileName?: string; url?: string; date: string }>;
   };
 
   // Step 5: Diagnosis
@@ -229,6 +238,10 @@ export interface NotificationItem {
   type: 'verification' | 'follower' | 'comment' | 'admin' | 'security' | 'announcement';
   read: boolean;
   linkTab?: string;
+  caseId?: string;
+  commentSnippet?: string;
+  commentatorName?: string;
+  diseaseName?: string;
 }
 
 export interface AuditLogEntry {
@@ -249,6 +262,8 @@ export interface InviteCode {
   createdAt: string;
   isUsed: boolean;
   usedByEmail?: string;
+  is_reusable?: boolean;
+  unlimited?: boolean;
 }
 
 export interface SystemConfig {

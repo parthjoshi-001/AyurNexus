@@ -10,6 +10,7 @@ export const INITIAL_SYSTEM_CONFIG: SystemConfig = {
   maintenanceMode: false,
   betaRegistrationMode: 'INVITE_ONLY',
   inviteCodes: [
+    { code: 'AYURBETA@2026', generatedBy: 'system', createdAt: '2026-07-29', isUsed: false, is_reusable: true, unlimited: true },
     { code: 'BETA-AYUR-2026', generatedBy: 'parth.ayurnexus@gmail.com', createdAt: '2026-07-24', isUsed: false },
     { code: 'NEXUS-CLINICAL-77', generatedBy: 'parth.ayurnexus@gmail.com', createdAt: '2026-07-24', isUsed: false }
   ],

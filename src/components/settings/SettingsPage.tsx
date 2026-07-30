@@ -104,8 +104,9 @@ export const SettingsPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       if (currentUser) {
-                        const newStatus = toggle2FA(currentUser.id, currentUser.is2FAEnabled ? 'TOTP' : 'TOTP');
-                        alert(`Two-Factor Authentication (2FA) is now ${newStatus ? 'ENABLED' : 'DISABLED'} for your account.`);
+                        const targetEnabled = !currentUser.is2FAEnabled;
+                        toggle2FA(currentUser.id, targetEnabled, 'AUTHENTICATOR');
+                        alert(`Two-Factor Authentication (2FA) is now ${targetEnabled ? 'ENABLED' : 'DISABLED'} for your account.`);
                       }
                     }}
                     className={`px-4 py-2 rounded-xl text-xs font-bold transition shadow-xs ${

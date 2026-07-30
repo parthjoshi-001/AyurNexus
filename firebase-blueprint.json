@@ -1,0 +1,52 @@
+{
+  "entities": {
+    "Case": {
+      "title": "Case",
+      "description": "Ayurvedic clinical case report document",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "patientAge": { "type": "number" },
+        "prakriti": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["title", "status"]
+    },
+    "Practitioner": {
+      "title": "Practitioner",
+      "description": "Ayurvedic doctor/practitioner account profile",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "is_verified": { "type": "boolean" },
+        "qualification": { "type": "string" }
+      },
+      "required": ["fullName", "email"]
+    },
+    "AdminSecurityConfig": {
+      "title": "AdminSecurityConfig",
+      "description": "Owner Master Admin Security verification hash token configuration",
+      "type": "object",
+      "properties": {
+        "security_token": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      }
+    }
+  },
+  "firestore": {
+    "/Cases/{caseId}": {
+      "schema": "Case",
+      "description": "Collection of clinical cases"
+    },
+    "/Practitioners/{practitionerId}": {
+      "schema": "Practitioner",
+      "description": "Collection of doctor profiles"
+    },
+    "/AdminConfig/{configId}": {
+      "schema": "AdminSecurityConfig",
+      "description": "Platform administration security tokens and configuration"
+    }
+  }
+}
