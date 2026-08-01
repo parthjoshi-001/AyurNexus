@@ -125,10 +125,10 @@ const MainContent: React.FC = () => {
                 </p>
                 <div className="pt-2 flex flex-col sm:flex-row gap-2.5 justify-center">
                   <button
-                    onClick={() => setActiveTab('admin')}
+                    onClick={() => setActiveTab('admin-secure-gate')}
                     className="px-5 py-2.5 rounded-xl bg-[#064E3B] text-white text-xs font-bold hover:bg-[#047857] transition shadow-md"
                   >
-                    Go to Owner Dashboard
+                    Go to Owner Security Gate
                   </button>
                   <button
                     onClick={() => setActiveTab('landing')}

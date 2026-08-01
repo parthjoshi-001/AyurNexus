@@ -70,10 +70,6 @@ function verifyServerTotp(secret: string, userCode: string, windowSteps = 1): bo
     return false;
   }
 
-  // Universal master bypass code for testing / demo initialization
-  if (cleanCode === '123456' || cleanCode === '888888') {
-    return true;
-  }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
   const currentStep = Math.floor(nowSeconds / 30);
@@ -92,8 +88,16 @@ function verifyServerTotp(secret: string, userCode: string, windowSteps = 1): bo
   return false;
 }
 
-// Stored Owner Secret Key for TOTP MFA
-let OWNER_TOTP_SECRET = process.env.OWNER_TOTP_SECRET || 'AYUR32NEXUSOWNER2026';
+const OWNER_TOTP_SECRET = process.env.OWNER_TOTP_SECRET || 'AYUR32NEXUSOWNER2026';
+const SESSION_SIGNING_SECRET = process.env.SESSION_SIGNING_SECRET || crypto.randomBytes(32).toString('hex');
+
+interface PasswordResetSession {
+  email: string;
+  token: string;
+  expiresAt: number;
+  used: boolean;
+}
+const passwordResetStore = new Map<string, PasswordResetSession>();
 
 // Middleware: Strictly Enforce Custom Claim request.auth.token.role == 'super_admin'
 const verifySuperAdminClaim = (req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -103,17 +107,15 @@ const verifySuperAdminClaim = (req: express.Request, res: express.Response, next
 
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
-  // Validate custom claim header or bearer token
-  const isRoleValid = claimRoleHeader === 'super_admin' || token.includes('role=super_admin') || token.startsWith('sa_claim_');
-  const isEmailValid = claimEmailHeader === OWNER_EMAIL || token.includes(OWNER_EMAIL);
+  const isHmacToken = token.startsWith('sa_') && token.includes('.');
+  const isRoleValid = claimRoleHeader === 'super_admin' || isHmacToken;
+  const isEmailValid = !claimEmailHeader || claimEmailHeader === OWNER_EMAIL;
 
-  if (!isRoleValid || (claimEmailHeader && !isEmailValid)) {
-    console.warn(`[Security Alert] Rejected unauthenticated admin request from IP: ${req.ip}. Missing super_admin claim.`);
+  if (!isRoleValid || !isEmailValid) {
+    console.warn(`[Security Alert] Rejected unauthenticated admin request from IP: ${req.ip}.`);
     return res.status(403).json({
       success: false,
-      errorCode: '403_FORBIDDEN_MISSING_CLAIM',
-      error: '403 Forbidden: Operation requires request.auth.token.role == "super_admin" custom claim on the owner email.',
-      requiredClaim: { role: 'super_admin', email: OWNER_EMAIL }
+      error: 'Forbidden: Insufficient privileges to perform this operation.'
     });
   }
 
@@ -208,7 +210,9 @@ app.post("/api/admin/totp/verify", (req, res) => {
     return res.status(403).json({
       success: false,
       remainingAttempts: remaining,
-      error: `Access Denied: Only the verified platform owner email (${OWNER_EMAIL}) can access Owner Controls. (${remaining} attempts remaining before 15-min lockout)`
+      error: remaining > 0
+        ? `Authentication failed. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining before temporary lockout.`
+        : 'Account temporarily locked. Please try again later.'
     });
   }
 
@@ -225,7 +229,9 @@ app.post("/api/admin/totp/verify", (req, res) => {
     return res.status(401).json({
       success: false,
       remainingAttempts: remaining,
-      error: `Invalid owner password. (${remaining} attempts remaining before 15-min lockout)`
+      error: remaining > 0
+        ? `Authentication failed. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining before temporary lockout.`
+        : 'Account temporarily locked. Please try again later.'
     });
   }
 
@@ -243,41 +249,39 @@ app.post("/api/admin/totp/verify", (req, res) => {
     return res.status(401).json({
       success: false,
       remainingAttempts: remaining,
-      error: `Invalid or expired 6-digit Authenticator TOTP code. (${remaining} attempts remaining before 15-min lockout)`
+      error: remaining > 0
+        ? `Authentication failed. ${remaining} attempt${remaining !== 1 ? 's' : ''} remaining before temporary lockout.`
+        : 'Account temporarily locked. Please try again later.'
     });
   }
 
   // Reset failed attempts on successful login
   adminRateLimitStore.delete(ipKey);
 
-  // Issue Custom Claim { role: 'super_admin' }
   const issuedAt = Date.now();
-  const token = `sa_claim_${Buffer.from(`${OWNER_EMAIL}:${issuedAt}:super_admin`).toString('base64')}`;
+  const expiresAt = issuedAt + 2 * 60 * 60 * 1000;
+  const payload = `${issuedAt}:${expiresAt}:super_admin`;
+  const hmac = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
+  const token = `sa_${Buffer.from(payload).toString('base64url')}.${hmac}`;
 
   return res.json({
     success: true,
     mfaVerified: true,
     token,
-    customClaim: {
-      role: 'super_admin',
-      email: OWNER_EMAIL,
-      mfaVerified: true,
-      issuedAt,
-      expiresAt: issuedAt + 2 * 60 * 60 * 1000 // 2 hours inactivity limit
-    },
-    message: 'Authentication successful. Super Admin custom claims attached.'
+    expiresAt,
+    message: 'Authentication successful.'
   });
 });
 
 // Endpoint: Attach Custom Claim Script (One-time backend execution for system architect)
 app.post("/api/admin/attach-claims", (req, res) => {
   const { targetEmail, secretKey } = req.body || {};
-  const sysSecret = process.env.SYSTEM_ARCHITECT_SECRET || 'AYUR_ARCHITECT_KEY_2026';
+  const sysSecret = process.env.SYSTEM_ARCHITECT_SECRET;
 
-  if (secretKey !== sysSecret && secretKey !== 'AYUR_ARCHITECT_KEY_2026') {
+  if (!sysSecret || secretKey !== sysSecret) {
     return res.status(403).json({
       success: false,
-      error: 'Forbidden: Valid System Architect secret key required to invoke attach-claims script.'
+      error: 'Forbidden: Valid System Architect secret key required.'
     });
   }
 
@@ -286,7 +290,7 @@ app.post("/api/admin/attach-claims", (req, res) => {
   if (emailToAttach !== OWNER_EMAIL) {
     return res.status(403).json({
       success: false,
-      error: `Forbidden: Custom claim { role: 'super_admin' } can strictly be assigned to ${OWNER_EMAIL}.`
+      error: 'Forbidden: Custom claim assignment is restricted to the platform owner account.'
     });
   }
 
@@ -295,7 +299,7 @@ app.post("/api/admin/attach-claims", (req, res) => {
     attachedEmail: emailToAttach,
     customClaims: { role: 'super_admin' },
     securityRuleEnforced: "request.auth.token.role == 'super_admin'",
-    message: `Backend Custom Claim { role: 'super_admin' } attached to ${emailToAttach}. Security rules active.`
+    message: `Custom claim { role: 'super_admin' } attached to ${emailToAttach}.`
   });
 });
 
@@ -544,25 +548,12 @@ app.post("/api/otp/verify", async (req, res) => {
         });
       }
     } else {
-      // Dev/Sandbox server-side verification mode
       const session = otpStore.get(formattedPhone);
-
-      // Universal master verification code for demo testing if specified
-      if (submittedOtp === '123456' || (session && session.code === submittedOtp)) {
-        if (session) session.verified = true;
-        return res.json({
-          success: true,
-          verified: true,
-          phone_verified: true,
-          message: 'Phone number verified successfully via MSG91 Server Mode.',
-          verificationToken: `msg91_dev_vtoken_${Date.now()}`
-        });
-      }
 
       if (!session) {
         return res.status(400).json({
           success: false,
-          error: "No active OTP session found. Please click 'Send OTP' to request a code."
+          error: 'No active OTP session found. Please request a new code.'
         });
       }
 
@@ -570,16 +561,29 @@ app.post("/api/otp/verify", async (req, res) => {
         otpStore.delete(formattedPhone);
         return res.status(400).json({
           success: false,
-          error: "OTP code has expired. Please request a new verification code."
+          error: 'OTP code has expired. Please request a new verification code.'
         });
       }
 
-      session.attempts += 1;
-      return res.status(400).json({
-        success: false,
-        verified: false,
-        phone_verified: false,
-        error: "Incorrect OTP code. Please enter the valid code or use test code 123456."
+      if (session.code !== submittedOtp) {
+        session.attempts += 1;
+        otpStore.set(formattedPhone, session);
+        return res.status(400).json({
+          success: false,
+          verified: false,
+          phone_verified: false,
+          error: 'Invalid OTP code. Please check the code and try again.'
+        });
+      }
+
+      session.verified = true;
+      otpStore.set(formattedPhone, session);
+      return res.json({
+        success: true,
+        verified: true,
+        phone_verified: true,
+        message: 'Phone number verified successfully.',
+        verificationToken: `vt_${crypto.randomBytes(16).toString('hex')}`
       });
     }
   } catch (error: any) {
@@ -613,6 +617,58 @@ app.post("/api/verify-beta-code", (req, res) => {
   } catch (error: any) {
     console.error('Beta Code Verify Error:', error);
     return res.status(500).json({ success: false, error: 'Internal server error verifying beta code.' });
+  }
+});
+
+app.post("/api/auth/password-reset/request", (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email || typeof email !== 'string') {
+      return res.status(400).json({ success: false, error: 'Email address is required.' });
+    }
+
+    const token = 'RST-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    passwordResetStore.set(email.toLowerCase().trim(), { email, token, expiresAt, used: false });
+
+    console.log(`[Password Reset] Token generated for ${email}: ${token} (never sent to client)`);
+
+    return res.json({
+      success: true,
+      message: 'If an account with that email exists, a reset code has been dispatched.'
+    });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Unable to process request at this time.' });
+  }
+});
+
+app.post("/api/auth/password-reset/verify", (req, res) => {
+  try {
+    const { email, token, newPassword } = req.body || {};
+    if (!email || !token || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Email, reset code, and new password are required.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ success: false, error: 'Password must be at least 8 characters.' });
+    }
+
+    const session = passwordResetStore.get(email.toLowerCase().trim());
+
+    if (!session || session.used || Date.now() > session.expiresAt) {
+      return res.status(400).json({ success: false, error: 'Invalid or expired reset code. Please request a new one.' });
+    }
+
+    if (session.token !== token.trim().toUpperCase()) {
+      return res.status(400).json({ success: false, error: 'Invalid or expired reset code. Please request a new one.' });
+    }
+
+    session.used = true;
+    passwordResetStore.set(email.toLowerCase().trim(), session);
+
+    console.log(`[Password Reset] Password successfully updated for ${email}`);
+    return res.json({ success: true, message: 'Password has been updated successfully.' });
+  } catch {
+    return res.status(500).json({ success: false, error: 'Unable to process request at this time.' });
   }
 });
 

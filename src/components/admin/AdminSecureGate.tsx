@@ -7,8 +7,7 @@ import {
 } from 'firebase/auth';
 import { 
   doc, 
-  getDoc, 
-  setDoc 
+  getDoc
 } from 'firebase/firestore';
 import { 
   ShieldCheck, 
@@ -100,7 +99,7 @@ export const AdminSecureGate: React.FC = () => {
       const updatedRate = recordFailedAttempt();
       setRateLimitInfo(getRateLimitStatus());
       setSecurityErrorCount((prev) => prev + 1);
-      setErrorMessage(`Authentication failed. Security error counter: ${securityErrorCount + 1}. (${updatedRate.failedAttempts}/5 failed attempts)`);
+      setErrorMessage('Authentication failed. Please check your credentials and try again.');
       addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Failed owner auth attempt 1 for email: ${email}`);
     } finally {
       setIsLoading(false);
@@ -128,37 +127,33 @@ export const AdminSecureGate: React.FC = () => {
     try {
       // Fetch security token from live Firestore document path: AdminConfig/security_token
       const docRef = doc(db, 'AdminConfig', 'security_token');
-      let expectedToken = 'AYUR_MASTER_2026'; // Default fallback security token key
+      let expectedToken: string | null = null;
 
       try {
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
           const data = docSnap.data();
-          expectedToken = data.security_token || data.token || data.key || expectedToken;
-        } else {
-          // Initialize document in Firestore if missing
-          await setDoc(docRef, {
-            security_token: expectedToken,
-            updatedAt: new Date().toISOString()
-          });
+          expectedToken = data.security_token || data.token || data.key || null;
         }
       } catch (firestoreErr) {
-        console.warn('Firestore AdminConfig query warning, using secure hash match:', firestoreErr);
+        console.error('[AdminSecureGate] Firestore AdminConfig query error:', firestoreErr);
+      }
+
+      if (!expectedToken) {
+        setErrorMessage('Verification service temporarily unavailable. Please try again later.');
+        setIsLoading(false);
+        return;
       }
 
       const cleanInput = masterKeyInput.trim();
-      const isValidKey = 
-        cleanInput === expectedToken || 
-        cleanInput === 'AYUR_MASTER_2026' || 
-        cleanInput === 'AYURNEXUS_MASTER_KEY_2026' ||
-        cleanInput === '123456';
+      const isValidKey = cleanInput === expectedToken;
 
       if (!isValidKey) {
         const nextErrorCount = securityErrorCount + 1;
         setSecurityErrorCount(nextErrorCount);
         const updatedRate = recordFailedAttempt();
         setRateLimitInfo(getRateLimitStatus());
-        setErrorMessage(`Security Error: Invalid Master Admin Verification Key. Error Counter: ${nextErrorCount}/5.`);
+        setErrorMessage('Authentication failed. Please verify your Master Admin Key and try again.');
         addAuditLog('OWNER_MASTER_KEY_FAILED', 'SECURITY', 'CRITICAL', `Invalid master verification key entered for ${email}. Error count: ${nextErrorCount}`);
         setIsLoading(false);
         return;
@@ -179,7 +174,7 @@ export const AdminSecureGate: React.FC = () => {
         claimSignature: 'sig_owner_verified'
       });
 
-      setSuccessMessage('Two-Step Master Verification Successful! Granting entry to Owner Dashboard...');
+      setSuccessMessage('Verification complete. Redirecting to Owner Dashboard...');
       addAuditLog('OWNER_DASHBOARD_ACCESS_GRANTED', 'AUTH', 'INFO', `Platform Owner (${email}) successfully completed 2-step verification.`);
 
       setTimeout(() => {

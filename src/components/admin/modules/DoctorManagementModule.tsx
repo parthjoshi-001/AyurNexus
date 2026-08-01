@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 
 export const DoctorManagementModule: React.FC = () => {
-  const { doctors, pendingDoctors, openDoctorProfile, addAuditLog } = useApp();
+  const { doctors, pendingDoctors, openDoctorProfile, addAuditLog, deleteDoctor } = useApp();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VERIFIED' | 'PENDING' | 'SUSPENDED'>('ALL');
   

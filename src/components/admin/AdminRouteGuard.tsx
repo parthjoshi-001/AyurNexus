@@ -20,17 +20,15 @@ export const AdminRouteGuard: React.FC<AdminRouteGuardProps> = ({ children }) =>
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       const ownerSessionFlag = sessionStorage.getItem('owner_auth');
 
-      // Check 1: Session flag MUST be 'verified'
       if (ownerSessionFlag !== 'verified') {
-        handleAccessDenied('Master Admin Verification Required: Missing owner_auth session token.');
+        handleAccessDenied('Owner session token missing or invalid. Complete Owner Security Gate verification.');
         return;
       }
 
-      // Check 2: If Firebase user exists, email MUST match owner email
       if (currentUser && currentUser.email) {
         const userEmail = currentUser.email.toLowerCase();
         if (userEmail !== targetOwnerEmail && userEmail !== altOwnerEmail) {
-          handleAccessDenied(`Unauthorized: Signed in user (${userEmail}) does not match platform owner (${targetOwnerEmail}).`);
+          handleAccessDenied('Authenticated account does not have platform owner privileges.');
           return;
         }
       }
@@ -79,7 +77,7 @@ export const AdminRouteGuard: React.FC<AdminRouteGuardProps> = ({ children }) =>
 
           <div className="space-y-1.5">
             <h2 className="text-2xl font-bold font-serif text-slate-900">403 Access Denied</h2>
-            <p className="text-xs text-red-700 font-semibold">{authError || 'Owner Verification Failed'}</p>
+            <p className="text-xs text-red-700 font-semibold">Owner Verification Failed</p>
           </div>
 
           <p className="text-xs text-slate-600 leading-relaxed">

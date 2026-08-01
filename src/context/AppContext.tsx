@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { db } from '../lib/firebaseConfig';
-import { collection, doc, deleteDoc, onSnapshot } from 'firebase/firestore';
+import { db, collection, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, increment, arrayUnion, arrayRemove } from '../lib/firebaseConfig';
 import { 
   ClinicalCase, 
   DoctorProfile, 
@@ -23,7 +22,6 @@ import {
   INITIAL_SYSTEM_CONFIG,
   INITIAL_ANNOUNCEMENTS
 } from '../data/initialSystemData';
-import { generateOTPCode } from '../lib/security';
 
 export const OWNER_EMAIL = (
   (typeof import.meta !== 'undefined' && (import.meta as any).env && ((import.meta as any).env.VITE_OWNER_EMAIL || (import.meta as any).env.OWNER_EMAIL)) ||
@@ -93,8 +91,8 @@ interface AppContextType {
   // MSG91 OTP & Password Reset
   sendMobileOtp: (phone: string) => Promise<{ success: boolean; message: string; provider?: string; error?: string }>;
   verifyMobileOtp: (phone: string, code: string) => Promise<{ success: boolean; message: string; phone_verified?: boolean; error?: string }>;
-  requestPasswordReset: (email: string) => { success: boolean; resetToken?: string };
-  resetPasswordWithToken: (email: string, token: string, newPass: string) => boolean;
+  requestPasswordReset: (email: string) => Promise<{ success: boolean }>;
+  resetPasswordWithToken: (email: string, token: string, newPass: string) => Promise<boolean>;
 
   // Private Beta & Owner Tools
   ownerUploadCaseForDoctor: (targetDoctorId: string, caseInput: Partial<ClinicalCase>) => ClinicalCase;
@@ -212,21 +210,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(null);
 
-  // Sync to localStorage
   useEffect(() => { localStorage.setItem('ayurnexus_userRole', userRole); }, [userRole]);
-  useEffect(() => { localStorage.setItem('ayurnexus_doctors', JSON.stringify(doctors)); }, [doctors]);
-  useEffect(() => { localStorage.setItem('ayurnexus_pendingDoctors', JSON.stringify(pendingDoctors)); }, [pendingDoctors]);
   useEffect(() => { localStorage.setItem('ayurnexus_currentUser', JSON.stringify(currentUser)); }, [currentUser]);
-  useEffect(() => { localStorage.setItem('ayurnexus_cases', JSON.stringify(cases)); }, [cases]);
   useEffect(() => { localStorage.setItem('ayurnexus_bookmarks', JSON.stringify(bookmarks)); }, [bookmarks]);
   useEffect(() => { localStorage.setItem('ayurnexus_followingDoctors', JSON.stringify(followingDoctors)); }, [followingDoctors]);
-  useEffect(() => { localStorage.setItem('ayurnexus_notifications', JSON.stringify(notifications)); }, [notifications]);
-  useEffect(() => { localStorage.setItem('ayurnexus_auditLogs', JSON.stringify(auditLogs)); }, [auditLogs]);
-  useEffect(() => { localStorage.setItem('ayurnexus_systemConfig', JSON.stringify(systemConfig)); }, [systemConfig]);
-  useEffect(() => { localStorage.setItem('ayurnexus_securityConfig', JSON.stringify(securityConfig)); }, [securityConfig]);
-  useEffect(() => { localStorage.setItem('ayurnexus_backups', JSON.stringify(backups)); }, [backups]);
-  useEffect(() => { localStorage.setItem('ayurnexus_supportTickets', JSON.stringify(supportTickets)); }, [supportTickets]);
-  useEffect(() => { localStorage.setItem('ayurnexus_announcements', JSON.stringify(announcements)); }, [announcements]);
+  useEffect(() => { localStorage.setItem('ayurnexus_demoMode', String(demoMode)); }, [demoMode]);
 
   // Live Firestore Cases Synchronization via onSnapshot
   useEffect(() => {
@@ -273,9 +261,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           firestoreCasesMap.set(docSnap.id, caseObj);
         });
 
-        if (snapshot.docs.length > 0) {
-          setCases(Array.from(firestoreCasesMap.values()));
-        }
+        setCases(Array.from(firestoreCasesMap.values()));
       }, (err) => {
         console.warn('AppContext Cases onSnapshot notice:', err);
       });
@@ -298,6 +284,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             fullName: data.fullName || data.full_name || 'Dr. Practitioner',
             email: data.email || '',
             phone: data.phone || '',
+            country: data.country || 'India',
+            state: data.state || '',
             qualification: data.qualification || 'BAMS',
             registrationNumber: data.registrationNumber || data.medical_registration_number || '',
             medicalCouncil: data.medicalCouncil || 'State Medical Council',
@@ -307,16 +295,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             bio: data.bio || '',
             avatarUrl: data.avatarUrl || 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&q=80&w=300',
             location: data.location || 'India',
-            isVerified: data.isVerified ?? true,
+            status: data.status || 'pending',
+            isVerified: data.isVerified ?? (data.status === 'verified'),
             verificationDate: data.verificationDate || new Date().toISOString().split('T')[0],
-            casesCount: data.casesCount ?? 0,
+            followersCount: data.followersCount ?? 0,
+            viewsCount: data.viewsCount ?? 0,
+            bookmarksCount: data.bookmarksCount ?? 0,
+            casesUploadedCount: data.casesUploadedCount ?? data.casesCount ?? 0,
             joinedDate: data.joinedDate || new Date().toISOString().split('T')[0]
           };
         });
 
-        if (snapshot.docs.length > 0) {
-          setDoctors(liveDoctors);
-        }
+        setDoctors(liveDoctors);
       }, (err) => {
         console.warn('AppContext Practitioners onSnapshot notice:', err);
       });
@@ -325,6 +315,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err) {
       console.warn('Practitioners onSnapshot init error:', err);
     }
+  }, []);
+
+  useEffect(() => {
+    if (userRole !== 'admin') return;
+    const unsub = onSnapshot(
+      doc(db, 'AdminConfig', 'systemConfig'),
+      (snap) => { if (snap.exists()) setSystemConfig(snap.data() as SystemConfig); },
+      (err) => { console.error('[Firestore] AdminConfig/systemConfig error:', err.message); }
+    );
+    return () => unsub();
+  }, [userRole]);
+
+  useEffect(() => {
+    if (userRole !== 'admin') return;
+    const unsub = onSnapshot(
+      doc(db, 'AdminConfig', 'securityConfig'),
+      (snap) => { if (snap.exists()) setSecurityConfig(snap.data() as SecurityConfig); },
+      (err) => { console.error('[Firestore] AdminConfig/securityConfig error:', err.message); }
+    );
+    return () => unsub();
+  }, [userRole]);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, 'Announcements'),
+      (snap) => {
+        const items = snap.docs.map(d => ({ id: d.id, ...d.data() } as PlatformAnnouncement));
+        setAnnouncements(items);
+      },
+      (err) => { console.error('[Firestore] Announcements error:', err.message); }
+    );
+    return () => unsub();
   }, []);
 
   const addAuditLog = (action: string, category: AuditLogEntry['category'], severity: AuditLogEntry['severity'], details: string) => {
@@ -340,6 +362,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       details
     };
     setAuditLogs(prev => [newLog, ...prev]);
+    addDoc(collection(db, 'AuditLogs'), newLog).catch(err =>
+      console.error('[Firestore] AuditLog write error:', err.message)
+    );
   };
 
   const setActiveTab = (tab: string) => {
@@ -350,6 +375,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openCaseDetail = (caseId: string) => {
     setSelectedCaseId(caseId);
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, stats: { ...c.stats, views: c.stats.views + 1 } } : c));
+    updateDoc(doc(db, 'Cases', caseId), { 'stats.views': increment(1) }).catch(err =>
+      console.error('[Firestore] openCaseDetail view increment error:', err.message)
+    );
     setActiveTab('case-detail');
   };
 
@@ -382,7 +410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  useEffect(() => { localStorage.setItem('ayurnexus_demoMode', String(demoMode)); }, [demoMode]);
+
 
   const toggleDemoMode = () => {
     const next = !demoMode;
@@ -469,10 +497,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const validateInviteCode = (code: string): boolean => {
     if (!code) return false;
     const cleanCode = code.trim().toUpperCase();
-    // 1. Global Master Code Override: AYURBETA@2026 is always valid and never burns
-    if (cleanCode === 'AYURBETA@2026') {
-      return true;
-    }
     const found = systemConfig.inviteCodes?.find(c => {
       const matchCode = c.code.trim().toUpperCase() === cleanCode;
       if (!matchCode) return false;
@@ -536,6 +560,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUserRole('doctor');
     setCurrentUser(newDoctor);
 
+    setDoc(doc(db, 'Practitioners', newDoctor.id), newDoctor).catch(err =>
+      console.error('[Firestore] registerDoctor write error:', err.message)
+    );
+
     addAuditLog('DOCTOR_REGISTERED', 'VERIFICATION', 'INFO', `New doctor registration submitted: Dr. ${newDoctor.fullName} (${newDoctor.qualification}, Reg: ${newDoctor.registrationNumber})`);
 
     const notif: NotificationItem = {
@@ -555,17 +583,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const docToApprove = pendingDoctors.find(d => d.id === doctorId);
     if (!docToApprove) return;
 
-    const approvedDoc: DoctorProfile = {
-      ...docToApprove,
-      status: 'verified'
-    };
+    const approvedDoc: DoctorProfile = { ...docToApprove, status: 'verified' };
 
     setPendingDoctors(prev => prev.filter(d => d.id !== doctorId));
     setDoctors(prev => [approvedDoc, ...prev]);
+    if (currentUser && currentUser.id === doctorId) setCurrentUser(approvedDoc);
 
-    if (currentUser && currentUser.id === doctorId) {
-      setCurrentUser(approvedDoc);
-    }
+    updateDoc(doc(db, 'Practitioners', doctorId), { status: 'verified' }).catch(err =>
+      console.error('[Firestore] approveDoctor error:', err.message)
+    );
 
     addAuditLog('DOCTOR_APPROVED', 'VERIFICATION', 'INFO', `Super Admin approved license for Dr. ${docToApprove.fullName} (${docToApprove.medicalCouncil} Reg: ${docToApprove.registrationNumber}).`);
 
@@ -582,14 +608,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const rejectDoctor = (doctorId: string, reason: string) => {
-    const doc = pendingDoctors.find(d => d.id === doctorId);
+    const target = pendingDoctors.find(d => d.id === doctorId);
     setPendingDoctors(prev => prev.map(d => d.id === doctorId ? { ...d, status: 'rejected', rejectionReason: reason } : d));
-    
     if (currentUser && currentUser.id === doctorId) {
       setCurrentUser(prev => prev ? { ...prev, status: 'rejected', rejectionReason: reason } : null);
     }
 
-    addAuditLog('DOCTOR_REJECTED', 'VERIFICATION', 'WARN', `Doctor verification rejected for ${doc?.fullName || doctorId}. Reason: ${reason}`);
+    updateDoc(doc(db, 'Practitioners', doctorId), { status: 'rejected', rejectionReason: reason }).catch(err =>
+      console.error('[Firestore] rejectDoctor error:', err.message)
+    );
+
+    addAuditLog('DOCTOR_REJECTED', 'VERIFICATION', 'WARN', `Doctor verification rejected for ${target?.fullName || doctorId}. Reason: ${reason}`);
   };
 
   const suspendDoctor = (doctorId: string) => {
@@ -597,16 +626,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser?.id === doctorId) {
       setCurrentUser(prev => prev ? { ...prev, isSuspended: true, status: 'suspended' } : null);
     }
+    updateDoc(doc(db, 'Practitioners', doctorId), { isSuspended: true, status: 'suspended' }).catch(err =>
+      console.error('[Firestore] suspendDoctor error:', err.message)
+    );
     addAuditLog('DOCTOR_SUSPENDED', 'ADMIN', 'CRITICAL', `Super Admin suspended doctor ID: ${doctorId}`);
   };
 
   const unsuspendDoctor = (doctorId: string) => {
     setDoctors(prev => prev.map(d => d.id === doctorId ? { ...d, isSuspended: false, status: 'verified' } : d));
+    updateDoc(doc(db, 'Practitioners', doctorId), { isSuspended: false, status: 'verified' }).catch(err =>
+      console.error('[Firestore] unsuspendDoctor error:', err.message)
+    );
     addAuditLog('DOCTOR_UNSUSPENDED', 'ADMIN', 'INFO', `Super Admin unsuspended doctor ID: ${doctorId}`);
   };
 
   const deleteDoctor = (doctorId: string) => {
-    deleteDoc(doc(db, 'Practitioners', doctorId)).catch(err => console.warn('Firestore doctor deleteDoc error:', err));
     setDoctors(prev => prev.filter(d => d.id !== doctorId));
     setPendingDoctors(prev => prev.filter(d => d.id !== doctorId));
     if (currentUser?.id === doctorId) {
@@ -614,6 +648,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setUserRole('guest');
       setActiveTab('landing');
     }
+    deleteDoc(doc(db, 'Practitioners', doctorId)).catch(err =>
+      console.error('[Firestore] deleteDoctor error:', err.message)
+    );
     addAuditLog('DOCTOR_DELETED', 'ADMIN', 'CRITICAL', `Super Admin deleted doctor record ID: ${doctorId}`);
   };
 
@@ -629,6 +666,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser?.id === doctorId) {
       setCurrentUser(prev => prev ? { ...prev, ...updatedData } : null);
     }
+    updateDoc(doc(db, 'Practitioners', doctorId), updatedData as Record<string, unknown>).catch(err =>
+      console.error('[Firestore] editDoctorProfile error:', err.message)
+    );
     addAuditLog('DOCTOR_PROFILE_EDITED', 'ADMIN', 'INFO', `Doctor profile updated for ID: ${doctorId}`);
   };
 
@@ -662,33 +702,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setCases(prev => [newCase, ...prev]);
-
     setDoctors(prev => prev.map(d => d.id === currentUser.id ? { ...d, casesUploadedCount: d.casesUploadedCount + 1 } : d));
-    if (currentUser) {
-      setCurrentUser(prev => prev ? { ...prev, casesUploadedCount: prev.casesUploadedCount + 1 } : null);
-    }
+    setCurrentUser(prev => prev ? { ...prev, casesUploadedCount: prev.casesUploadedCount + 1 } : null);
+
+    setDoc(doc(db, 'Cases', newCase.id), newCase).catch(err =>
+      console.error('[Firestore] uploadCase error:', err.message)
+    );
+    updateDoc(doc(db, 'Practitioners', currentUser.id), { casesUploadedCount: increment(1) }).catch(err =>
+      console.error('[Firestore] uploadCase practitioner count error:', err.message)
+    );
 
     addAuditLog('CASE_UPLOADED', 'CASE', 'INFO', `Published clinical case study "${newCase.title}" by Dr. ${currentUser.fullName}`);
-
     return newCase;
   };
 
   const ownerUploadCaseForDoctor = (targetDoctorId: string, caseInput: Partial<ClinicalCase>): ClinicalCase => {
-    const doc = doctors.find(d => d.id === targetDoctorId);
-    if (!doc) throw new Error('Selected doctor not found in registry');
+    const targetDoc = doctors.find(d => d.id === targetDoctorId);
+    if (!targetDoc) throw new Error('Selected doctor not found in registry');
 
     const newCase: ClinicalCase = {
       id: `case-owner-${Date.now()}`,
       title: caseInput.title || 'Untitled Clinical Case',
       createdAt: new Date().toISOString().split('T')[0],
       updatedAt: new Date().toISOString().split('T')[0],
-      doctorId: doc.id,
-      doctorName: doc.fullName,
-      doctorQualification: doc.qualification,
-      doctorSpecialization: doc.specialization || 'Ayurvedic Medicine',
-      doctorAvatar: doc.avatarUrl,
-      doctorLocation: `${doc.state}, ${doc.country}`,
-      isVerifiedDoctor: doc.status === 'verified',
+      doctorId: targetDoc.id,
+      doctorName: targetDoc.fullName,
+      doctorQualification: targetDoc.qualification,
+      doctorSpecialization: targetDoc.specialization || 'Ayurvedic Medicine',
+      doctorAvatar: targetDoc.avatarUrl,
+      doctorLocation: `${targetDoc.state}, ${targetDoc.country}`,
+      isVerifiedDoctor: targetDoc.status === 'verified',
       status: 'approved',
       isFeatured: caseInput.isFeatured || false,
       disease: caseInput.disease || { ayurvedicName: 'Gridhrasi', category: 'Vatavyadhi' },
@@ -707,48 +750,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setCases(prev => [newCase, ...prev]);
-    setDoctors(prev => prev.map(d => d.id === doc.id ? { ...d, casesUploadedCount: d.casesUploadedCount + 1 } : d));
-    addAuditLog('OWNER_CASE_IMPORTED', 'ADMIN', 'INFO', `Platform Owner published case '${newCase.title}' on behalf of Dr. ${doc.fullName}.`);
+    setDoctors(prev => prev.map(d => d.id === targetDoc.id ? { ...d, casesUploadedCount: d.casesUploadedCount + 1 } : d));
+
+    setDoc(doc(db, 'Cases', newCase.id), newCase).catch(err =>
+      console.error('[Firestore] ownerUploadCase error:', err.message)
+    );
+    updateDoc(doc(db, 'Practitioners', targetDoc.id), { casesUploadedCount: increment(1) }).catch(err =>
+      console.error('[Firestore] ownerUploadCase count error:', err.message)
+    );
+
+    addAuditLog('OWNER_CASE_IMPORTED', 'ADMIN', 'INFO', `Platform Owner published case '${newCase.title}' on behalf of Dr. ${targetDoc.fullName}.`);
     return newCase;
   };
 
   const approveCase = (caseId: string) => {
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'approved' } : c));
+    updateDoc(doc(db, 'Cases', caseId), { status: 'approved' }).catch(err =>
+      console.error('[Firestore] approveCase error:', err.message)
+    );
     addAuditLog('CASE_APPROVED', 'CASE', 'INFO', `Case ID ${caseId} approved by Super Admin.`);
   };
 
   const rejectCase = (caseId: string, reason: string) => {
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: 'rejected' } : c));
+    updateDoc(doc(db, 'Cases', caseId), { status: 'rejected', rejectionReason: reason }).catch(err =>
+      console.error('[Firestore] rejectCase error:', err.message)
+    );
     addAuditLog('CASE_REJECTED', 'CASE', 'WARN', `Case ID ${caseId} rejected. Reason: ${reason}`);
   };
 
   const toggleFeatureCase = (caseId: string) => {
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, isFeatured: !c.isFeatured } : c));
+    const currentCase = cases.find(c => c.id === caseId);
+    const nextFeatured = !currentCase?.isFeatured;
+    setCases(prev => prev.map(c => c.id === caseId ? { ...c, isFeatured: nextFeatured } : c));
+    updateDoc(doc(db, 'Cases', caseId), { isFeatured: nextFeatured }).catch(err =>
+      console.error('[Firestore] toggleFeatureCase error:', err.message)
+    );
     addAuditLog('CASE_FEATURE_TOGGLED', 'ADMIN', 'INFO', `Toggled featured state for Case ID ${caseId}`);
   };
 
   const toggleArchiveCase = (caseId: string) => {
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: c.status === 'archived' ? 'approved' : 'archived' } : c));
+    const currentCase = cases.find(c => c.id === caseId);
+    const nextStatus = currentCase?.status === 'archived' ? 'approved' : 'archived';
+    setCases(prev => prev.map(c => c.id === caseId ? { ...c, status: nextStatus } : c));
+    updateDoc(doc(db, 'Cases', caseId), { status: nextStatus }).catch(err =>
+      console.error('[Firestore] toggleArchiveCase error:', err.message)
+    );
     addAuditLog('CASE_ARCHIVE_TOGGLED', 'ADMIN', 'INFO', `Toggled archive status for Case ID ${caseId}`);
   };
 
   const editCase = (caseId: string, updatedCase: Partial<ClinicalCase>) => {
-    setCases(prev => prev.map(c => c.id === caseId ? { ...c, ...updatedCase, updatedAt: new Date().toISOString().split('T')[0] } : c));
+    const updatedAt = new Date().toISOString().split('T')[0];
+    setCases(prev => prev.map(c => c.id === caseId ? { ...c, ...updatedCase, updatedAt } : c));
+    updateDoc(doc(db, 'Cases', caseId), { ...updatedCase, updatedAt } as Record<string, unknown>).catch(err =>
+      console.error('[Firestore] editCase error:', err.message)
+    );
     addAuditLog('CASE_EDITED', 'CASE', 'INFO', `Edited case study details for ID ${caseId}`);
   };
 
   const deleteCase = (caseId: string) => {
-    deleteDoc(doc(db, 'Cases', caseId)).catch(err => console.warn('Firestore case deleteDoc error:', err));
     const targetCase = cases.find(c => c.id === caseId);
-    if (targetCase) {
-      setDoctors(prev => prev.map(d => d.id === targetCase.doctorId ? { ...d, casesUploadedCount: Math.max(0, d.casesUploadedCount - 1) } : d));
-      if (currentUser && currentUser.id === targetCase.doctorId) {
-        setCurrentUser(prev => prev ? { ...prev, casesUploadedCount: Math.max(0, prev.casesUploadedCount - 1) } : null);
-      }
-    }
     setCases(prev => prev.filter(c => c.id !== caseId));
     setBookmarks(prev => prev.filter(id => id !== caseId));
     setNotifications(prev => prev.filter(n => n.caseId !== caseId));
+    if (targetCase) {
+      setDoctors(prev => prev.map(d => d.id === targetCase.doctorId
+        ? { ...d, casesUploadedCount: Math.max(0, d.casesUploadedCount - 1) }
+        : d
+      ));
+      if (currentUser?.id === targetCase.doctorId) {
+        setCurrentUser(prev => prev ? { ...prev, casesUploadedCount: Math.max(0, prev.casesUploadedCount - 1) } : null);
+      }
+      updateDoc(doc(db, 'Practitioners', targetCase.doctorId), { casesUploadedCount: increment(-1) }).catch(err =>
+        console.error('[Firestore] deleteCase count error:', err.message)
+      );
+    }
+    deleteDoc(doc(db, 'Cases', caseId)).catch(err =>
+      console.error('[Firestore] deleteCase error:', err.message)
+    );
     addAuditLog('CASE_DELETED', 'CASE', 'CRITICAL', `Deleted clinical case study ID ${caseId}`);
   };
 
@@ -805,11 +884,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, comments: [...c.comments, newComment] } : c));
+    updateDoc(doc(db, 'Cases', caseId), { comments: arrayUnion(newComment) }).catch(err =>
+      console.error('[Firestore] addComment error:', err.message)
+    );
     addAuditLog('COMMENT_ADDED', 'CASE', 'INFO', `Added comment on Case ID ${caseId} by Dr. ${currentUser.fullName}`);
   };
 
   const deleteComment = (caseId: string, commentId: string) => {
+    const targetCase = cases.find(c => c.id === caseId);
+    const commentToRemove = targetCase?.comments.find(cm => cm.id === commentId);
     setCases(prev => prev.map(c => c.id === caseId ? { ...c, comments: c.comments.filter(cm => cm.id !== commentId) } : c));
+    if (commentToRemove) {
+      updateDoc(doc(db, 'Cases', caseId), { comments: arrayRemove(commentToRemove) }).catch(err =>
+        console.error('[Firestore] deleteComment error:', err.message)
+      );
+    }
     addAuditLog('COMMENT_DELETED', 'ADMIN', 'WARN', `Deleted comment ID ${commentId} on Case ID ${caseId}`);
   };
 
@@ -842,12 +931,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
     } catch (err: any) {
-      console.warn('sendMobileOtp server call error:', err);
-      addAuditLog('OTP_SENT_FALLBACK', 'SECURITY', 'INFO', `MSG91 OTP request processed for ${phone}`);
-      return { 
-        success: true, 
-        message: 'OTP dispatched via MSG91 OTP Service.', 
-        provider: 'MSG91 Gateway' 
+      console.error('[sendMobileOtp] Network error:', err.message);
+      addAuditLog('OTP_SEND_FAILED', 'SECURITY', 'WARN', `Failed to reach OTP server for ${phone}`);
+      return {
+        success: false,
+        message: 'Failed to send OTP. Please try again.',
+        error: 'Network error.'
       };
     }
   };
@@ -887,29 +976,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const requestPasswordReset = (email: string) => {
-    const doc = doctors.find(d => d.email.toLowerCase() === email.toLowerCase()) || pendingDoctors.find(d => d.email.toLowerCase() === email.toLowerCase());
-    if (!doc && email !== 'admin@ayurnexus.org') {
+  const requestPasswordReset = async (email: string): Promise<{ success: boolean }> => {
+    try {
+      const res = await fetch('/api/auth/password-reset/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        addAuditLog('PASSWORD_RESET_REQUESTED', 'SECURITY', 'INFO', `Password reset dispatched for ${email}`);
+        return { success: true };
+      }
+      return { success: false };
+    } catch (err: any) {
+      console.error('[requestPasswordReset] Network error:', err.message);
       return { success: false };
     }
-    const resetToken = 'RST-' + Math.floor(100000 + Math.random() * 900000);
-    addAuditLog('PASSWORD_RESET_REQUESTED', 'SECURITY', 'INFO', `Password reset token generated for ${email}`);
-    return { success: true, resetToken };
   };
 
-  const resetPasswordWithToken = (email: string, token: string, newPass: string): boolean => {
-    addAuditLog('PASSWORD_RESET_COMPLETED', 'SECURITY', 'INFO', `Password updated successfully with token for ${email}`);
-    return true;
+  const resetPasswordWithToken = async (email: string, token: string, newPass: string): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/auth/password-reset/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, token, newPassword: newPass })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        addAuditLog('PASSWORD_RESET_COMPLETED', 'SECURITY', 'INFO', `Password reset completed for ${email}`);
+        return true;
+      }
+      return false;
+    } catch (err: any) {
+      console.error('[resetPasswordWithToken] Network error:', err.message);
+      return false;
+    }
   };
 
   // System Config Updates & Backups
   const updateSystemConfig = (newConfig: Partial<SystemConfig>) => {
-    setSystemConfig(prev => ({ ...prev, ...newConfig }));
+    setSystemConfig(prev => {
+      const merged = { ...prev, ...newConfig };
+      setDoc(doc(db, 'AdminConfig', 'systemConfig'), merged).catch(err =>
+        console.error('[Firestore] updateSystemConfig error:', err.message)
+      );
+      return merged;
+    });
     addAuditLog('SYSTEM_CONFIG_UPDATED', 'SYSTEM', 'INFO', 'Super Admin updated global platform system settings.');
   };
 
   const updateSecurityConfig = (newConfig: Partial<SecurityConfig>) => {
-    setSecurityConfig(prev => ({ ...prev, ...newConfig }));
+    setSecurityConfig(prev => {
+      const merged = { ...prev, ...newConfig };
+      setDoc(doc(db, 'AdminConfig', 'securityConfig'), merged).catch(err =>
+        console.error('[Firestore] updateSecurityConfig error:', err.message)
+      );
+      return merged;
+    });
     addAuditLog('SECURITY_CONFIG_UPDATED', 'SECURITY', 'WARN', 'Super Admin updated enterprise security configurations.');
   };
 
@@ -994,7 +1118,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setAnnouncements(prev => [newAnnc, ...prev]);
 
-    // Send notification to all
+    setDoc(doc(db, 'Announcements', newAnnc.id), newAnnc).catch(err =>
+      console.error('[Firestore] createAnnouncement error:', err.message)
+    );
+
     const notif: NotificationItem = {
       id: `notif-${Date.now()}`,
       title: 'Platform Announcement',

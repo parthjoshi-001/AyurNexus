@@ -4,6 +4,27 @@ import { getFirestore } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getAnalytics, isSupported } from "firebase/analytics";
 
+export {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  orderBy,
+  limit,
+  increment,
+  arrayUnion,
+  arrayRemove,
+  serverTimestamp,
+  Timestamp,
+} from "firebase/firestore";
+
 const firebaseConfig = {
   apiKey: "AIzaSyCF0_jyicJ_hiiF7vFLS6cmLxLNP8QheCI",
   authDomain: "ayurnexus-31e56.firebaseapp.com",
@@ -14,13 +35,11 @@ const firebaseConfig = {
   measurementId: "G-H3R9EPK6CH"
 };
 
-// Initialize Firebase
 export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 
-// Initialize analytics safely in browser environment
 if (typeof window !== "undefined") {
   isSupported().then((supported) => {
     if (supported) {
