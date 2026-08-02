@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ShieldAlert, Clock, RefreshCw, LogOut } from 'lucide-react';
 
@@ -8,6 +8,8 @@ export const InactivityModal: React.FC = () => {
   const [countdownSeconds, setCountdownSeconds] = useState(60);
 
   const timeoutMs = (securityConfig?.sessionTimeoutMinutes || 15) * 60 * 1000;
+  const showWarningRef = useRef(showWarning);
+  showWarningRef.current = showWarning;
 
   useEffect(() => {
     if (userRole === 'guest') {
@@ -16,36 +18,31 @@ export const InactivityModal: React.FC = () => {
     }
 
     let activityTimer: ReturnType<typeof setTimeout>;
-    let warningInterval: ReturnType<typeof setInterval>;
 
     const resetTimer = () => {
-      if (showWarning) return; // Don't reset if already showing countdown warning
+      if (showWarningRef.current) return;
       clearTimeout(activityTimer);
       activityTimer = setTimeout(() => {
         setShowWarning(true);
         setCountdownSeconds(60);
-      }, timeoutMs - 60000); // Trigger warning 60 seconds before full timeout
+      }, timeoutMs - 60000);
     };
 
     const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
-    events.forEach(evt => window.addEventListener(evt, resetTimer));
-
+    events.forEach(evt => window.addEventListener(evt, resetTimer, { passive: true }));
     resetTimer();
 
     return () => {
       clearTimeout(activityTimer);
-      clearInterval(warningInterval);
       events.forEach(evt => window.removeEventListener(evt, resetTimer));
     };
-  }, [userRole, timeoutMs, showWarning]);
+  }, [userRole, timeoutMs]);
 
   useEffect(() => {
-    let interval: ReturnType<typeof setInterval>;
-    if (showWarning) {
-      interval = setInterval(() => {
-        setCountdownSeconds(prev => Math.max(0, prev - 1));
-      }, 1000);
-    }
+    if (!showWarning) return;
+    const interval = setInterval(() => {
+      setCountdownSeconds(prev => Math.max(0, prev - 1));
+    }, 1000);
     return () => clearInterval(interval);
   }, [showWarning]);
 

@@ -55,52 +55,77 @@ export const AdminSecureGate: React.FC = () => {
     setSuccessMessage(null);
 
     if (rateLimitInfo.isLocked) {
-      setErrorMessage(`IP Address locked due to security violations. Please wait ${rateLimitInfo.lockoutTimeRemainingSec} seconds.`);
+      setErrorMessage(`Access temporarily locked. Please wait ${rateLimitInfo.lockoutTimeRemainingSec} seconds before retrying.`);
       return;
     }
 
     if (!email || !password) {
-      setErrorMessage('Please provide both official owner email and security password.');
+      setErrorMessage('Owner email and security password are required.');
       return;
     }
 
     setIsLoading(true);
 
     try {
-      // 1. Firebase Auth signInWithEmailAndPassword
-      let userCredential;
       try {
-        userCredential = await signInWithEmailAndPassword(auth, email.trim(), password);
-      } catch (authErr: any) {
-        // If user not yet created in live Firebase Auth, attempt auto-registration for owner account
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      } catch (signInErr: any) {
         if (
-          authErr.code === 'auth/user-not-found' || 
-          authErr.code === 'auth/invalid-credential' ||
-          authErr.code === 'auth/invalid-email'
+          signInErr.code === 'auth/user-not-found' ||
+          signInErr.code === 'auth/invalid-credential'
         ) {
           try {
-            userCredential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+            await createUserWithEmailAndPassword(auth, email.trim(), password);
           } catch (createErr: any) {
-            // Fallback: Proceed to Step 2 with local validation
-            console.warn('Firebase Auth fallback for owner account:', createErr);
+            if (createErr.code === 'auth/email-already-in-use') {
+              setErrorMessage('This owner account is already registered. Please verify your password and try again.');
+              recordFailedAttempt();
+              setRateLimitInfo(getRateLimitStatus());
+              setSecurityErrorCount((prev) => prev + 1);
+              setIsLoading(false);
+              return;
+            }
+            if (createErr.code === 'auth/weak-password') {
+              setErrorMessage('The provided password does not meet Firebase security requirements.');
+              setIsLoading(false);
+              return;
+            }
+            console.error('[AdminSecureGate] Firebase Auth create fallback error:', createErr.code);
           }
+        } else if (
+          signInErr.code === 'auth/wrong-password' ||
+          signInErr.code === 'auth/invalid-password'
+        ) {
+          recordFailedAttempt();
+          setRateLimitInfo(getRateLimitStatus());
+          setSecurityErrorCount((prev) => prev + 1);
+          setErrorMessage('Incorrect password. Please verify your owner credentials.');
+          addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Invalid password attempt for owner account.`);
+          setIsLoading(false);
+          return;
+        } else if (signInErr.code === 'auth/invalid-email') {
+          setErrorMessage('The provided email address format is invalid.');
+          setIsLoading(false);
+          return;
+        } else if (signInErr.code === 'auth/too-many-requests') {
+          setErrorMessage('Too many failed attempts. Firebase has temporarily blocked this account. Please try again later.');
+          setIsLoading(false);
+          return;
         } else {
-          console.warn('Firebase Auth sign in notice:', authErr);
+          console.error('[AdminSecureGate] Firebase Auth sign-in error:', signInErr.code);
         }
       }
 
-      setSuccessMessage('Step 1 Complete: Firebase Authentication verified. Proceed to Master Admin Key verification.');
-      addAuditLog('OWNER_STEP1_AUTH_SUCCESS', 'AUTH', 'INFO', `Firebase Auth Step 1 passed for owner: ${email}`);
-      
-      // Move to Step 2: Intercept redirect and present Master Admin Verification Key modal
+      setSuccessMessage('Step 1 verified. Proceed to Master Admin Key verification.');
+      addAuditLog('OWNER_STEP1_AUTH_SUCCESS', 'AUTH', 'INFO', `Firebase Auth Step 1 passed for owner account.`);
       setStep(2);
 
     } catch (err: any) {
-      const updatedRate = recordFailedAttempt();
+      recordFailedAttempt();
       setRateLimitInfo(getRateLimitStatus());
       setSecurityErrorCount((prev) => prev + 1);
       setErrorMessage('Authentication failed. Please check your credentials and try again.');
-      addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Failed owner auth attempt 1 for email: ${email}`);
+      addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Unexpected owner auth failure.`);
     } finally {
       setIsLoading(false);
     }

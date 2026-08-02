@@ -4,7 +4,7 @@ import { AyurNexusLogo } from '../common/AyurNexusLogo';
 import { motion } from 'motion/react';
 
 export const Navbar: React.FC = () => {
-  const { activeTab, setActiveTab, userRole, logout } = useApp();
+  const { activeTab, setActiveTab, userRole, currentUser, logout } = useApp();
 
   const handleLinkClick = (tab: string) => {
     setActiveTab(tab);
@@ -77,7 +77,7 @@ export const Navbar: React.FC = () => {
 
           {/* Top Right: Single Doctor Login Button with rounded borders */}
           <div className="flex items-center">
-            {userRole === 'guest' ? (
+            {(!currentUser || userRole === 'guest') && (
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
@@ -86,7 +86,9 @@ export const Navbar: React.FC = () => {
               >
                 Doctor Login
               </motion.button>
-            ) : userRole === 'doctor' ? (
+            )}
+
+            {(currentUser && userRole === 'doctor') && (
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => handleLinkClick('dashboard')}
@@ -101,7 +103,9 @@ export const Navbar: React.FC = () => {
                   Logout
                 </button>
               </div>
-            ) : (
+            )}
+
+            {(currentUser && userRole === 'owner') && (
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => handleLinkClick('admin')}

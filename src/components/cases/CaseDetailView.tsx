@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
   ShieldCheck, 
@@ -37,20 +37,18 @@ export const CaseDetailView: React.FC = () => {
 
   const clinicalCase = cases.find(c => c.id === selectedCaseId) || cases[0];
 
-  // Local state for threaded comments to support YouTube/Reddit style nested replies
   const [commentText, setCommentText] = useState('');
   const [isPrivateQuestion, setIsPrivateQuestion] = useState(false);
   const [replyingToId, setReplyingToId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
-  
-  // Initialize local comments from case comments with support for thread parenting
-  const [localComments, setLocalComments] = useState<ThreadedComment[]>(() => {
-    if (!clinicalCase || !clinicalCase.comments) return [];
-    return clinicalCase.comments.map(c => ({
-      ...c,
-      parentId: undefined
-    }));
-  });
+  const [pendingComments, setPendingComments] = useState<ThreadedComment[]>([]);
+
+  const localComments = useMemo<ThreadedComment[]>(() => {
+    const base: ThreadedComment[] = clinicalCase?.comments
+      ? clinicalCase.comments.map(c => ({ ...c, parentId: undefined }))
+      : [];
+    return [...base, ...pendingComments];
+  }, [clinicalCase, pendingComments]);
 
   // Image load error handling for disease image
   const [imageError, setImageError] = useState(false);
@@ -68,7 +66,6 @@ export const CaseDetailView: React.FC = () => {
 
   const isBookmarked = bookmarks.includes(clinicalCase.id);
 
-  // Handle posting a new top-level comment
   const handlePostComment = (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim()) return;
@@ -84,12 +81,11 @@ export const CaseDetailView: React.FC = () => {
       isPrivateQuestion
     };
 
-    setLocalComments(prev => [newComment, ...prev]);
+    setPendingComments(prev => [newComment, ...prev]);
     addComment(clinicalCase.id, commentText, isPrivateQuestion);
     setCommentText('');
   };
 
-  // Handle posting a nested reply
   const handlePostReply = (parentId: string) => {
     if (!replyText.trim()) return;
 
@@ -104,7 +100,7 @@ export const CaseDetailView: React.FC = () => {
       text: replyText.trim()
     };
 
-    setLocalComments(prev => [...prev, newReply]);
+    setPendingComments(prev => [...prev, newReply]);
     setReplyText('');
     setReplyingToId(null);
   };
