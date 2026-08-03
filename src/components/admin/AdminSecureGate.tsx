@@ -48,7 +48,7 @@ export const AdminSecureGate: React.FC = () => {
     }
   }, [email]);
 
-  // Handle Step 1: Firebase Auth Email/Password Sign-In
+// Handle Step 1: Firebase Auth Email/Password Sign-In
   const handleStep1Auth = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
@@ -67,55 +67,9 @@ export const AdminSecureGate: React.FC = () => {
     setIsLoading(true);
 
     try {
-      try {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-      } catch (signInErr: any) {
-        if (
-          signInErr.code === 'auth/user-not-found' ||
-          signInErr.code === 'auth/invalid-credential'
-        ) {
-          try {
-            await createUserWithEmailAndPassword(auth, email.trim(), password);
-          } catch (createErr: any) {
-            if (createErr.code === 'auth/email-already-in-use') {
-              setErrorMessage('This owner account is already registered. Please verify your password and try again.');
-              recordFailedAttempt();
-              setRateLimitInfo(getRateLimitStatus());
-              setSecurityErrorCount((prev) => prev + 1);
-              setIsLoading(false);
-              return;
-            }
-            if (createErr.code === 'auth/weak-password') {
-              setErrorMessage('The provided password does not meet Firebase security requirements.');
-              setIsLoading(false);
-              return;
-            }
-            console.error('[AdminSecureGate] Firebase Auth create fallback error:', createErr.code);
-          }
-        } else if (
-          signInErr.code === 'auth/wrong-password' ||
-          signInErr.code === 'auth/invalid-password'
-        ) {
-          recordFailedAttempt();
-          setRateLimitInfo(getRateLimitStatus());
-          setSecurityErrorCount((prev) => prev + 1);
-          setErrorMessage('Incorrect password. Please verify your owner credentials.');
-          addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Invalid password attempt for owner account.`);
-          setIsLoading(false);
-          return;
-        } else if (signInErr.code === 'auth/invalid-email') {
-          setErrorMessage('The provided email address format is invalid.');
-          setIsLoading(false);
-          return;
-        } else if (signInErr.code === 'auth/too-many-requests') {
-          setErrorMessage('Too many failed attempts. Firebase has temporarily blocked this account. Please try again later.');
-          setIsLoading(false);
-          return;
-        } else {
-          console.error('[AdminSecureGate] Firebase Auth sign-in error:', signInErr.code);
-        }
-      }
-
+      // STRICT SIGN-IN ONLY. No silent account creation.
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      
       setSuccessMessage('Step 1 verified. Proceed to Master Admin Key verification.');
       addAuditLog('OWNER_STEP1_AUTH_SUCCESS', 'AUTH', 'INFO', `Firebase Auth Step 1 passed for owner account.`);
       setStep(2);
@@ -124,8 +78,14 @@ export const AdminSecureGate: React.FC = () => {
       recordFailedAttempt();
       setRateLimitInfo(getRateLimitStatus());
       setSecurityErrorCount((prev) => prev + 1);
-      setErrorMessage('Authentication failed. Please check your credentials and try again.');
-      addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Unexpected owner auth failure.`);
+      
+      if (err.code === 'auth/too-many-requests') {
+        setErrorMessage('Too many failed attempts. Firebase has blocked this account temporarily. Reset your password in Firebase Console or try again later.');
+      } else {
+        setErrorMessage('Authentication failed. Incorrect password or invalid owner credentials.');
+      }
+      
+      addAuditLog('OWNER_STEP1_AUTH_FAILED', 'SECURITY', 'WARN', `Owner auth failure: ${err.code}`);
     } finally {
       setIsLoading(false);
     }

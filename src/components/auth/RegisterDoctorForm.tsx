@@ -288,7 +288,7 @@ export const RegisterDoctorForm: React.FC = () => {
         phone_verified: true,
         phone_otp_verified: true,
         email_verified: true
-      });
+      },inviteCode);
 
       setSubmissionStatus(data.status || (isBetaBypass ? 'beta_bypass_unverified' : 'pending'));
       setFormSubmitted(true);
