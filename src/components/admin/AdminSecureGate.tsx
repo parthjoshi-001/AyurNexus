@@ -28,7 +28,7 @@ import {
 } from '../../lib/adminAuth';
 
 export const AdminSecureGate: React.FC = () => {
-  const { setActiveTab, addAuditLog } = useApp();
+  const { setActiveTab, addAuditLog, switchRoleAndUser } = useApp();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [email, setEmail] = useState('parth.ayurnexus@gmail.com');
@@ -201,6 +201,8 @@ export const AdminSecureGate: React.FC = () => {
 
       setSuccessMessage('Verification complete. Redirecting to Owner Dashboard...');
       addAuditLog('OWNER_DASHBOARD_ACCESS_GRANTED', 'AUTH', 'INFO', `Platform Owner (${email}) successfully completed 2-step verification.`);
+
+      switchRoleAndUser('admin');
 
       setTimeout(() => {
         setActiveTab('admin');

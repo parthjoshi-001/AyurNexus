@@ -13,32 +13,45 @@ export const AdminRouteGuard: React.FC<AdminRouteGuardProps> = ({ children }) =>
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
+  const [firebaseUser, setFirebaseUser] = useState<any>(null);
+
   useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setFirebaseUser(user);
+      setIsAuthLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (isAuthLoading) {
+      return; // Wait for Firebase Auth to resolve
+    }
+
     const targetOwnerEmail = 'parth.ayurnexus@gmail.com';
     const altOwnerEmail = OWNER_EMAIL.toLowerCase();
+    const ownerSessionFlag = sessionStorage.getItem('owner_auth');
 
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      const ownerSessionFlag = sessionStorage.getItem('owner_auth');
+    if (ownerSessionFlag !== 'verified') {
+      handleAccessDenied('Owner session token missing or invalid. Complete Owner Security Gate verification.');
+      return;
+    }
 
-      if (ownerSessionFlag !== 'verified') {
-        handleAccessDenied('Owner session token missing or invalid. Complete Owner Security Gate verification.');
-        return;
-      }
+    if (!firebaseUser || !firebaseUser.email) {
+      handleAccessDenied('Firebase Auth session missing or invalid. Please login again.');
+      return;
+    }
 
-      if (currentUser && currentUser.email) {
-        const userEmail = currentUser.email.toLowerCase();
-        if (userEmail !== targetOwnerEmail && userEmail !== altOwnerEmail) {
-          handleAccessDenied('Authenticated account does not have platform owner privileges.');
-          return;
-        }
-      }
+    const userEmail = firebaseUser.email.toLowerCase();
+    if (userEmail !== targetOwnerEmail && userEmail !== altOwnerEmail) {
+      handleAccessDenied('Authenticated account does not have platform owner privileges.');
+      return;
+    }
 
-      // All checks verified!
-      setIsAuthorized(true);
-    });
-
-    return () => unsubscribe();
-  }, [OWNER_EMAIL]);
+    // All checks verified!
+    setIsAuthorized(true);
+  }, [isAuthLoading, firebaseUser, OWNER_EMAIL]);
 
   const handleAccessDenied = (reason: string) => {
     setIsAuthorized(false);

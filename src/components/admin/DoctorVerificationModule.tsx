@@ -222,7 +222,7 @@ export const DoctorVerificationModule: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <a
-                      href={selectedDoc.degreeCertUrl}
+                      href={selectedDoc?.degreeCertUrl || undefined}
                       target="_blank"
                       rel="noreferrer"
                       className="p-3 rounded-xl border border-[#E8E2D8] bg-[#FAF8F5] hover:bg-[#F4F0EA] transition flex items-center justify-between text-xs font-semibold text-[#1C1917]"
@@ -232,7 +232,7 @@ export const DoctorVerificationModule: React.FC = () => {
                     </a>
 
                     <a
-                      href={selectedDoc.registrationCertUrl}
+                      href={selectedDoc?.registrationCertUrl || undefined}
                       target="_blank"
                       rel="noreferrer"
                       className="p-3 rounded-xl border border-[#E8E2D8] bg-[#FAF8F5] hover:bg-[#F4F0EA] transition flex items-center justify-between text-xs font-semibold text-[#1C1917]"
@@ -242,7 +242,7 @@ export const DoctorVerificationModule: React.FC = () => {
                     </a>
 
                     <a
-                      href={selectedDoc.govtIdUrl}
+                      href={selectedDoc?.govtIdUrl || undefined}
                       target="_blank"
                       rel="noreferrer"
                       className="p-3 rounded-xl border border-[#E8E2D8] bg-[#FAF8F5] hover:bg-[#F4F0EA] transition flex items-center justify-between text-xs font-semibold text-[#1C1917]"
