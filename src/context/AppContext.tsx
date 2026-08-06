@@ -524,21 +524,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (systemConfig.betaRegistrationMode === 'CLOSED') {
       throw new Error('Registration is currently closed for the AyurNexus Private Beta.');
     }
-    if (systemConfig.betaRegistrationMode === 'INVITE_ONLY') {
-      if (!inviteCode || !validateInviteCode(inviteCode)) {
+   if (systemConfig.betaRegistrationMode === 'INVITE_ONLY') {
+      if (!inviteCode) {
+        throw new Error('Please enter an invite code.');
+      }
+
+      const cleanCode = inviteCode.trim().toUpperCase();
+      
+      // 1. Directly check the system configuration array for the code
+      const foundCode = (systemConfig.inviteCodes || []).find(
+        (c) => c.code && c.code.trim().toUpperCase() === cleanCode
+      );
+
+      // 2. Brutal Validation: Must exist AND (must not be used OR must be unlimited)
+      if (!foundCode || (foundCode.isUsed === true && foundCode.is_reusable !== true && foundCode.unlimited !== true)) {
         throw new Error('Invalid or already used Private Beta Invite Code. Please request an invite code from the platform owner.');
       }
-      const cleanCode = inviteCode.trim().toUpperCase();
-      if (cleanCode !== 'AYURBETA@2026') {
-        setSystemConfig(prev => ({
+
+      // 3. Mark as used ONLY if it's a single-use code
+      if (foundCode.is_reusable !== true && foundCode.unlimited !== true && cleanCode !== 'AYURBETA@2026') {
+        setSystemConfig((prev) => ({
           ...prev,
-          inviteCodes: (prev.inviteCodes || []).map(c => {
+          inviteCodes: (prev.inviteCodes || []).map((c) => {
             if (c.code.trim().toUpperCase() === cleanCode) {
-              if (c.is_reusable || c.unlimited) return c;
               return { ...c, isUsed: true, usedByEmail: doctorData.email };
             }
             return c;
-          })
+          }),
         }));
       }
     }
