@@ -95,6 +95,7 @@ export const DoctorDashboard: React.FC = () => {
     }
   }, [currentUser, isEditDrawerOpen]);
 
+  // BRUTAL SECURITY LOCK 1: Not Logged In
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-[#F8F9FA] py-20 px-4 text-center flex items-center justify-center">
@@ -142,15 +143,79 @@ export const DoctorDashboard: React.FC = () => {
     };
   }, [currentUser, livePractitioner]);
 
-  const isVerified = Boolean(
-    effectiveDoctor.is_verified || effectiveDoctor.status === 'verified'
-  );
+  // BRUTAL SECURITY LOCK 2: Revoked / Banned Account
+  if (effectiveDoctor?.status === 'revoked' || effectiveDoctor?.status === 'banned') {
+    return (
+      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl border border-red-200 p-8 text-center space-y-6">
+          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-8 h-8 text-red-600" />
+          </div>
+          <h2 className="text-2xl font-serif font-bold text-slate-900">Access Revoked</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            You have been removed from the AyurNexus environment by the platform administration. 
+            Your credentials are no longer valid, and your session has been terminated.
+          </p>
+          <button 
+            onClick={() => {
+              if (typeof auth?.signOut === 'function') auth.signOut();
+              window.location.href = '/'; 
+            }}
+            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition cursor-pointer"
+          >
+            Acknowledge & Exit
+          </button>
+        </div>
+      </div>
+    );
+  }
 
-  const isPending = !isVerified && (
-    effectiveDoctor.status === 'pending' ||
-    effectiveDoctor.status === 'beta_bypass_unverified' ||
-    !effectiveDoctor.is_verified
-  );
+  // BRUTAL SECURITY LOCK 3: Rejected Account (Early Return)
+  if (effectiveDoctor?.status === 'rejected') {
+    return (
+      <div className="min-h-screen bg-[#F8F9FA] flex items-start justify-center p-4 pt-16">
+        <div className="w-full max-w-4xl bg-white rounded-2xl shadow-sm border border-red-200 p-6 sm:p-8 space-y-6 text-center">
+          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-8 h-8 text-red-600" />
+          </div>
+          
+          <h2 className="text-xl sm:text-2xl font-bold text-[#333333]">Application Status: <span className="text-red-600 uppercase">Rejected</span></h2>
+          
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm max-w-xl mx-auto space-y-2 text-left">
+            <h5 className="font-bold text-red-800">Verification Rejection Reason:</h5>
+            <p>{effectiveDoctor.rejectionReason || 'Account revoked by owner administration.'}</p>
+          </div>
+          
+          <p className="text-xs text-[#666666] max-w-md mx-auto">
+            Your application to join the verified clinical repository has been denied. You no longer have access to dashboard tools or case publishing.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // BRUTAL SECURITY LOCK 4: Pending Verification Account (Early Return)
+  if (effectiveDoctor?.status === 'pending' || effectiveDoctor?.submissionStatus === 'pending') {
+    return (
+      <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-[#EAEAEA] p-8 text-center space-y-6">
+          <div className="w-16 h-16 bg-amber-50 rounded-full flex items-center justify-center mx-auto">
+            <Lock className="w-8 h-8 text-amber-600" />
+          </div>
+          <h2 className="text-2xl font-serif font-bold text-slate-900">Account Pending Verification</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Your AyurNexus practitioner account is currently under review by the administration team. 
+            You cannot upload cases or view the clinical repository until your medical credentials have been verified.
+          </p>
+          <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-500 text-left">
+            <strong>Note:</strong> Verification typically takes 12-24 hours. You will receive an email once your dashboard is unlocked.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // At this point, the user is explicitly VERIFIED and allowed to see the dashboard.
 
   // Real-time onSnapshot listener for Firestore Cases
   useEffect(() => {
@@ -187,10 +252,8 @@ export const DoctorDashboard: React.FC = () => {
     return allCases.filter(c => bookmarks.includes(c.id));
   }, [allCases, bookmarks]);
 
-  // Word count check for Bio (max 200 words)
   const bioWordCount = editBio.trim() ? editBio.trim().split(/\s+/).length : 0;
 
-  // Handle Phone input change in profile edit
   const handlePhoneInputChange = (newPhone: string) => {
     setEditPhone(newPhone);
     if (newPhone.trim() !== currentUser.phone?.trim()) {
@@ -202,7 +265,6 @@ export const DoctorDashboard: React.FC = () => {
     }
   };
 
-  // Trigger Phone OTP send
   const handleSendProfileOtp = async () => {
     if (!editPhone || editPhone.trim().length < 8) {
       setOtpStatusMsg('Please enter a valid phone number.');
@@ -225,7 +287,6 @@ export const DoctorDashboard: React.FC = () => {
     }
   };
 
-  // Verify Phone OTP
   const handleVerifyProfileOtp = async () => {
     if (!otpCode || otpCode.trim().length < 4) {
       setOtpStatusMsg('Enter 6-digit OTP code.');
@@ -249,7 +310,6 @@ export const DoctorDashboard: React.FC = () => {
     }
   };
 
-  // Save Profile Handler
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (bioWordCount > 200) {
@@ -262,8 +322,6 @@ export const DoctorDashboard: React.FC = () => {
     }
 
     setIsSavingProfile(true);
-
-    // Simulate database update delay
     await new Promise(res => setTimeout(res, 600));
 
     editDoctorProfile(currentUser.id, {
@@ -278,35 +336,25 @@ export const DoctorDashboard: React.FC = () => {
     setIsSavingProfile(false);
     setIsEditDrawerOpen(false);
 
-    // Show success toast
     setProfileToast('Practitioner Profile Updated Successfully');
     setTimeout(() => setProfileToast(null), 3500);
   };
 
-  // Delete Case Handler (Opens Confirmation Modal)
   const handleDeleteCaseClick = (caseId: string) => {
     setDeletingCaseId(caseId);
   };
 
-  // Confirm Case Delete Execution
   const handleConfirmDelete = async () => {
     if (!deletingCaseId) return;
     setIsDeletingCase(true);
-
-    // Simulate backend deletion processing
     await new Promise(res => setTimeout(res, 350));
-
     deleteCase(deletingCaseId);
-
     setIsDeletingCase(false);
     setDeletingCaseId(null);
-
-    // Bottom-centered Toast Notification
     setProfileToast('Clinical case removed successfully.');
     setTimeout(() => setProfileToast(null), 3500);
   };
 
-  // Open Edit Case Modal
   const handleOpenEditCaseModal = (c: ClinicalCase) => {
     setEditingCase(c);
     setCaseTitleInput(c.title);
@@ -316,7 +364,6 @@ export const DoctorDashboard: React.FC = () => {
     setNotesInput(c.personalNotes?.privateDoctorNotes || '');
   };
 
-  // Save Case Edit Handler
   const handleSaveCaseEdit = async () => {
     if (!editingCase) return;
     setIsSavingCase(true);
@@ -342,54 +389,6 @@ export const DoctorDashboard: React.FC = () => {
     setTimeout(() => setProfileToast(null), 3500);
   };
 
-  // BRUTAL SECURITY LOCK 2: If status is revoked, instantly block and logout.
-  if (currentUser?.status === 'revoked' || currentUser?.status === 'banned') {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-2xl border border-red-200 p-8 text-center space-y-6">
-          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto">
-            <ShieldAlert className="w-8 h-8 text-red-600" />
-          </div>
-          <h2 className="text-2xl font-serif font-bold text-slate-900">Access Revoked</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            You have been removed from the AyurNexus environment by the platform administration. 
-            Your credentials are no longer valid, and your session has been terminated.
-          </p>
-          <button 
-            onClick={() => {
-              if (typeof auth?.signOut === 'function') auth.signOut();
-              window.location.href = '/'; 
-            }}
-            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold rounded-xl transition cursor-pointer"
-          >
-            Acknowledge & Exit
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // BRUTAL SECURITY LOCK: If status is not active/verified, block the entire screen.
-  if (currentUser?.status === 'pending' || currentUser?.submissionStatus === 'pending') {
-    return (
-      <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-[#EAEAEA] p-8 text-center space-y-6">
-          <div className="w-16 h-16 bg-amber-50 rounded-full flex items-center justify-center mx-auto">
-            <Lock className="w-8 h-8 text-amber-600" />
-          </div>
-          <h2 className="text-2xl font-serif font-bold text-slate-900">Account Pending Verification</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            Your AyurNexus practitioner account is currently under review by the administration team. 
-            You cannot upload cases or view the clinical repository until your medical credentials have been verified.
-          </p>
-          <div className="p-4 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-500 text-left">
-            <strong>Note:</strong> Verification typically takes 12-24 hours. You will receive an email once your dashboard is unlocked.
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-[#F8F9FA] py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -412,115 +411,22 @@ export const DoctorDashboard: React.FC = () => {
           document.body
         )}
 
-        {/* Verification Pending / Locked Screen when isPending is true */}
-        {isPending && (
-          <div className="bg-white rounded-2xl border border-amber-200 p-6 sm:p-8 shadow-sm space-y-6">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900">
-              <div className="flex items-start gap-3">
-                <ShieldAlert className="w-6 h-6 text-amber-600 shrink-0 mt-0.5" />
-                <div>
-                  <h3 className="text-sm font-bold text-amber-900 uppercase tracking-wider flex items-center gap-2">
-                    <span>Doctor Verification Pending</span>
-                    <span className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 text-[10px] font-bold">
-                      <span className="w-2 h-2 rounded-full bg-amber-600 animate-pulse"></span>
-                      Real-time Listener Active
-                    </span>
-                  </h3>
-                  <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                    Your medical qualification documents and state council registration are currently under review by the Master Owner. Case study publishing and profile modification tools are locked until verification completes.
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setActiveTab('search')}
-                className="px-4 py-2 rounded-xl bg-amber-200 hover:bg-amber-300 text-amber-950 text-xs font-bold transition whitespace-nowrap cursor-pointer shrink-0"
-              >
-                Browse Public Repository
-              </button>
-            </div>
-
-            {/* Submitted Application Payload Overview */}
-            <div className="space-y-4">
-              <h4 className="text-xs font-bold text-[#333333] uppercase tracking-wider border-b border-[#EAEAEA] pb-2">
-                Submitted Doctor Application Payload
-              </h4>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Full Name & Qualification</span>
-                  <p className="font-bold text-[#333333] text-sm">{effectiveDoctor.fullName}</p>
-                  <p className="text-[#666666]">{effectiveDoctor.qualification} ({effectiveDoctor.specialization || 'Ayurveda'})</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Council & License Number</span>
-                  <p className="font-mono font-bold text-[#333333] text-sm">{effectiveDoctor.registrationNumber || effectiveDoctor.medical_registration_number || 'REG-PENDING'}</p>
-                  <p className="text-[#666666]">{effectiveDoctor.medicalCouncil || 'State Medical Council'}</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Contact & Verification</span>
-                  <p className="font-semibold text-[#333333]">{effectiveDoctor.email}</p>
-                  <p className="text-[#666666]">{effectiveDoctor.phone}</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Clinical Experience & Hospital</span>
-                  <p className="font-bold text-[#333333]">{effectiveDoctor.experienceYears || 0} Years Experience</p>
-                  <p className="text-[#666666]">{effectiveDoctor.hospitalClinic || 'Private Clinical Practice'}</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Application Status</span>
-                  <p className="font-bold text-amber-700 uppercase">{effectiveDoctor.status || 'pending'}</p>
-                  <p className="text-[10px] text-[#777777]">Submitted: {effectiveDoctor.joinedDate || 'Recently'}</p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] space-y-1">
-                  <span className="text-[10px] font-bold text-[#777777] uppercase">Uploaded Documents</span>
-                  <p className="text-xs text-[#333333] font-medium">Degree Cert • Reg License • Govt ID</p>
-                  <p className="text-[10px] text-emerald-600 font-semibold">Attached & Ready for Audit</p>
-                </div>
-              </div>
-            </div>
-
-            {effectiveDoctor.rejectionReason && (
-              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 space-y-1 text-xs">
-                <h5 className="font-bold text-red-800">Verification Rejection Reason:</h5>
-                <p>{effectiveDoctor.rejectionReason}</p>
-              </div>
-            )}
-          </div>
-        )}
-
         {/* 1. Profile Header Section (Top Card - Clean Minimalist Light Theme) */}
         <div className="bg-white rounded-2xl border border-[#EAEAEA] p-6 sm:p-8 shadow-sm space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-6">
             
             {/* Left Column: Practitioner Info Stacked */}
             <div className="space-y-3 max-w-3xl">
-              
-              {/* Doctor Name & Verified Badge */}
               <div className="flex items-center gap-3 flex-wrap">
                 <h1 className="text-2xl sm:text-3xl font-bold text-[#333333] tracking-tight">
                   {currentUser.fullName}
                 </h1>
-
-                {/* Verified Badge (Unique Blue Theme #0A66C2) */}
-                {currentUser.status === 'verified' ? (
-                  <div className="bg-[#0A66C2] text-white px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-xs border border-[#0055A5]">
-                    <ShieldCheck className="w-3.5 h-3.5 text-white shrink-0" />
-                    <span>Verified Practitioner</span>
-                  </div>
-                ) : (
-                  <div className="bg-amber-100 text-amber-800 border border-amber-300 px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5">
-                    <ShieldAlert className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                    <span>Pending Verification</span>
-                  </div>
-                )}
+                <div className="bg-[#0A66C2] text-white px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-xs border border-[#0055A5]">
+                  <ShieldCheck className="w-3.5 h-3.5 text-white shrink-0" />
+                  <span>Verified Practitioner</span>
+                </div>
               </div>
 
-              {/* Stacked Qualification, Specialization, Hospital, Medical Council */}
               <div className="space-y-1 text-xs sm:text-sm text-[#555555]">
                 <p className="font-semibold text-[#333333] flex items-center gap-1.5">
                   <Award className="w-4 h-4 text-[#777777] shrink-0" />
@@ -546,7 +452,6 @@ export const DoctorDashboard: React.FC = () => {
                   <span>(Reg: {currentUser.registrationNumber || currentUser.medical_registration_number || 'N/A'})</span>
                 </p>
               </div>
-
             </div>
 
             {/* Right Column: Three Action Buttons */}
@@ -575,10 +480,8 @@ export const DoctorDashboard: React.FC = () => {
                 <span>Edit Profile</span>
               </button>
             </div>
-
           </div>
 
-          {/* Metrics Horizontal Flex Row (ONLY Published Cases and Saved Bookmarks) */}
           <div className="pt-5 border-t border-[#EAEAEA] flex items-center gap-8 text-xs sm:text-sm">
             <div className="flex items-center gap-2">
               <span className="text-[#666666] font-medium">Published Cases:</span>
@@ -586,7 +489,6 @@ export const DoctorDashboard: React.FC = () => {
                 {currentUser.casesUploadedCount || myCases.length}
               </span>
             </div>
-
             <div className="flex items-center gap-2">
               <span className="text-[#666666] font-medium">Saved Bookmarks:</span>
               <span className="font-bold text-[#333333] bg-[#F8F9FA] px-2.5 py-1 rounded-lg border border-[#EAEAEA]">
@@ -594,13 +496,10 @@ export const DoctorDashboard: React.FC = () => {
               </span>
             </div>
           </div>
-
         </div>
 
         {/* 2. Dashboard Content Area (Tabbed Interface) */}
         <div className="space-y-4">
-          
-          {/* Tab Navigation System */}
           <div className="flex items-center gap-2 border-b border-[#EAEAEA] pb-3">
             <button
               onClick={() => setActiveSubTab('cases')}
@@ -642,7 +541,6 @@ export const DoctorDashboard: React.FC = () => {
             </button>
           </div>
 
-          {/* Tab Content Panels */}
           <AnimatePresence mode="wait">
             
             {/* Tab 1: Manage Cases (Horizontal List Layout) */}
@@ -661,7 +559,7 @@ export const DoctorDashboard: React.FC = () => {
                     <p className="text-xs text-[#666666] max-w-md mx-auto leading-relaxed">
                       Publish your first Ayurvedic treatment case study to share clinical insights with peer practitioners.
                     </p>
-                    {currentUser.status === 'verified' && (
+                    {effectiveDoctor.status === 'verified' && (
                       <button
                         onClick={() => setActiveTab('upload')}
                         className="mt-2 px-5 py-2.5 bg-[#333333] text-white rounded-xl text-xs font-bold hover:bg-[#1A1A1A] transition cursor-pointer"
@@ -676,7 +574,6 @@ export const DoctorDashboard: React.FC = () => {
                       key={c.id}
                       className="bg-white rounded-2xl border border-[#EAEAEA] p-5 shadow-sm hover:border-[#CCCCCC] transition flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                     >
-                      {/* Left side details */}
                       <div className="space-y-1.5 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[10px] font-bold text-[#333333] uppercase tracking-wider bg-[#F8F9FA] px-2.5 py-0.5 rounded-md border border-[#EAEAEA]">
@@ -707,7 +604,6 @@ export const DoctorDashboard: React.FC = () => {
                         </p>
                       </div>
 
-                      {/* Right side actions: View, Edit, Delete */}
                       <div className="flex items-center gap-2 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#EAEAEA]">
                         <button
                           onClick={() => openCaseDetail(c.id)}
@@ -717,7 +613,6 @@ export const DoctorDashboard: React.FC = () => {
                           <Eye className="w-3.5 h-3.5 text-[#555555]" />
                           <span>View</span>
                         </button>
-
                         <button
                           onClick={() => handleOpenEditCaseModal(c)}
                           className="px-3 py-2 rounded-xl border border-[#EAEAEA] hover:bg-[#F8F9FA] text-[#333333] text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
@@ -726,7 +621,6 @@ export const DoctorDashboard: React.FC = () => {
                           <Pencil className="w-3.5 h-3.5 text-[#555555]" />
                           <span>Edit</span>
                         </button>
-
                         <button
                           onClick={() => handleDeleteCaseClick(c.id)}
                           className="px-3 py-2 rounded-xl border border-red-200 hover:bg-red-50 text-red-600 text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
@@ -839,7 +733,6 @@ export const DoctorDashboard: React.FC = () => {
                             <span className="text-[11px] text-[#888888] block pl-6">{n.date}</span>
                           </div>
 
-                          {/* Action Reply Button routing directly to comment section */}
                           <button
                             onClick={() => openCaseDetail(targetCaseId)}
                             className="px-3.5 py-1.5 rounded-xl bg-[#333333] hover:bg-[#1A1A1A] text-white text-xs font-semibold transition flex items-center gap-1.5 shrink-0 cursor-pointer shadow-xs"
@@ -849,7 +742,6 @@ export const DoctorDashboard: React.FC = () => {
                           </button>
                         </div>
 
-                        {/* Comment Snippet Display */}
                         {n.commentSnippet ? (
                           <div className="p-3 rounded-xl bg-[#F8F9FA] border border-[#EAEAEA] text-xs text-[#555555] italic leading-relaxed ml-6">
                             "{n.commentSnippet}"

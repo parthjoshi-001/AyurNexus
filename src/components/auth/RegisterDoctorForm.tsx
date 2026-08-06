@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { QualificationType } from '../../types';
-import { doc, onSnapshot } from 'firebase/firestore';
-import { db } from '../../lib/firebaseConfig';
+import { doc, onSnapshot, collection, query, where, getDocs } from 'firebase/firestore';
+import { db, auth } from '../../lib/firebaseConfig';
+import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { Upload, CheckCircle2, ShieldCheck, KeyRound, AlertCircle, Send, Check } from 'lucide-react';
 
 export const RegisterDoctorForm: React.FC = () => {
@@ -35,6 +36,7 @@ export const RegisterDoctorForm: React.FC = () => {
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [emailError, setEmailError] = useState(''); // NEW: Tracks duplicate emails
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
 
@@ -67,9 +69,28 @@ export const RegisterDoctorForm: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionStatus, setSubmissionStatus] = useState<'pending' | 'beta_bypass_unverified'>('pending');
 
+  // BRUTAL CHECK: Prevent duplicate emails in the database
+  const validateUniqueEmail = async (checkEmail: string) => {
+    if (!checkEmail) return;
+    try {
+      const q = query(collection(db, 'Practitioners'), where('email', '==', checkEmail.toLowerCase().trim()));
+      const querySnapshot = await getDocs(q);
+      
+      if (!querySnapshot.empty) {
+        setEmailError('This email is already registered to another practitioner. Please use a different email.');
+        return false;
+      } else {
+        setEmailError('');
+        return true;
+      }
+    } catch (err) {
+      console.error("Email validation error:", err);
+      return false;
+    }
+  };
+
   // Global Master Beta Code Evaluation & Server-Side Verification
   useEffect(() => {
-    // If Owner has toggled OFF Require Private Beta Code, bypass code requirements automatically
     if (!requireBetaCode) {
       setIsBetaBypass(true);
       setIsCheckingBetaCode(false);
@@ -85,12 +106,10 @@ export const RegisterDoctorForm: React.FC = () => {
 
     const cleanCode = code.toUpperCase();
 
-    // 1. Global Master Code Override:
-    // Before querying remote token database, check if input matches "AYURBETA@2026"
     if (cleanCode === 'AYURBETA@2026') {
       setIsBetaBypass(true);
       setIsCheckingBetaCode(false);
-      setSubmitError(''); // Requirement 4: Instantly clear error messages and unlock form
+      setSubmitError('');
       return;
     }
 
@@ -110,7 +129,6 @@ export const RegisterDoctorForm: React.FC = () => {
           setIsBetaBypass(false);
         }
       } catch {
-        // Safe fallback check if server API fails
         if (cleanCode === 'AYURBETA@2026') {
           setIsBetaBypass(true);
           setSubmitError('');
@@ -123,7 +141,7 @@ export const RegisterDoctorForm: React.FC = () => {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [inviteCode]);
+  }, [inviteCode, requireBetaCode]);
 
   const handleFileChange = (type: 'degree' | 'regCert' | 'govtId', e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -202,32 +220,43 @@ export const RegisterDoctorForm: React.FC = () => {
   let isSubmitActive = false;
 
   if (isBetaBypass) {
-    // Bypass Mode: active if basic text fields (Name, Email, Phone, Password, Qualification) & Terms Agreement are completed
-    isSubmitActive = hasBasicIdentity && confirmedTrueInfo;
+    // Bypass Mode: active if basic text fields are completed AND no email error exists
+    isSubmitActive = hasBasicIdentity && confirmedTrueInfo && !emailError;
   } else {
-    // Standard Mode: active ONLY when EVERY mandatory requirement is fulfilled:
-    // 1. Phone OTP verified
-    // 2. Email verified
-    // 3. All 3 files attached
-    // 4. All standard required text inputs populated
-    // 5. Terms Agreement checked
+    // Standard Mode: active ONLY when EVERY mandatory requirement is fulfilled
     isSubmitActive =
       hasBasicIdentity &&
       hasStandardDetails &&
       hasAllThreeDocs &&
       isPhoneVerified &&
       isEmailVerified &&
-      confirmedTrueInfo;
+      confirmedTrueInfo &&
+      !emailError;
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (emailError) {
+      setSubmitError('You must resolve the duplicate email error before submitting.');
+      return;
+    }
     if (!isSubmitActive) return;
 
-    setIsSubmitting(true);
+   setIsSubmitting(true);
     setSubmitError('');
 
     try {
+      // 1. HARD SECURITY: Actually create the user account in Firebase Auth
+      try {
+        await createUserWithEmailAndPassword(auth, email, password);
+      } catch (authErr: any) {
+        if (authErr.code === 'auth/email-already-in-use') {
+          throw new Error('This email is already registered in the authentication system.');
+        }
+        throw new Error(authErr.message || 'Failed to create secure authentication account.');
+      }
+
+      // 2. Build the payload for your database
       const payload = {
         beta_invite_code: inviteCode,
         fullName: fullName.startsWith('Dr.') ? fullName : `Dr. ${fullName}`,
@@ -288,7 +317,7 @@ export const RegisterDoctorForm: React.FC = () => {
         phone_verified: true,
         phone_otp_verified: true,
         email_verified: true
-      },inviteCode);
+      }, inviteCode);
 
       setSubmissionStatus(data.status || (isBetaBypass ? 'beta_bypass_unverified' : 'pending'));
       setFormSubmitted(true);
@@ -381,7 +410,6 @@ export const RegisterDoctorForm: React.FC = () => {
                 )}
               </h3>
 
-              {/* Private Beta Invite Code Input (Only rendered if requireBetaCode is active) */}
               {requireBetaCode ? (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -392,21 +420,25 @@ export const RegisterDoctorForm: React.FC = () => {
                       <span className="text-[11px] text-[#777777] animate-pulse">Evaluating code...</span>
                     )}
                   </div>
-                  <input
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => {
-                      setInviteCode(e.target.value);
-                      if (submitError) setSubmitError('');
-                    }}
-                    placeholder="Enter invite code (e.g. AYURBETA@2026)"
-                    className="w-full p-3 rounded-xl border border-[#EAEAEA] text-xs sm:text-sm text-[#333333] outline-none focus:border-[#333333] bg-white placeholder-slate-400 font-mono"
-                  />
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      value={inviteCode}
+                      onChange={(e) => {
+                        setInviteCode(e.target.value);
+                        if (submitError) setSubmitError('');
+                      }}
+                      placeholder="Enter invite code (e.g. AYURBETA@2026)"
+                      className={`w-full pl-9 pr-4 py-2.5 rounded-xl border text-xs outline-none transition-colors ${
+                        isBetaBypass ? 'border-emerald-500 bg-emerald-50 text-emerald-900 focus:border-emerald-600' : 'border-[#EAEAEA] focus:border-[#333333]'
+                      }`}
+                    />
+                  </div>
                   {isBetaBypass && (
-                    <div className="mt-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span><strong>Private Beta Code Verified:</strong> Document upload, registration number, and OTP requirements are now optional.</span>
-                    </div>
+                    <p className="text-[10px] text-emerald-600 font-bold mt-1.5 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Valid bypass code. Registration requirements relaxed.
+                    </p>
                   )}
                 </div>
               ) : (
@@ -458,10 +490,15 @@ export const RegisterDoctorForm: React.FC = () => {
                     type="email"
                     required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setEmailError(''); // Clear error while typing
+                    }}
+                    onBlur={() => validateUniqueEmail(email)} // Validate when leaving the field
                     placeholder="doctor@hospital.org"
-                    className="w-full p-3 rounded-xl border border-[#EAEAEA] text-xs sm:text-sm text-[#333333] outline-none focus:border-[#333333] bg-white placeholder-slate-400"
+                    className={`w-full p-3 rounded-xl border ${emailError ? 'border-red-500 bg-red-50' : 'border-[#EAEAEA]'} text-xs sm:text-sm text-[#333333] outline-none focus:border-[#333333] bg-white placeholder-slate-400`}
                   />
+                  {emailError && <p className="text-red-600 text-[10px] mt-1 font-bold">{emailError}</p>}
                 </div>
 
                 <div>
@@ -649,70 +686,40 @@ export const RegisterDoctorForm: React.FC = () => {
               </h3>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                
-                {/* Upload Zone 1: Degree Certificate */}
-                <div className={`p-5 rounded-xl border border-dashed text-center space-y-3 transition ${degreeFileName ? 'border-emerald-500 bg-emerald-50/40' : 'border-[#CCCCCC] bg-[#F8F9FA] hover:border-[#333333]'}`}>
-                  <Upload className="w-6 h-6 text-[#333333] mx-auto" />
-                  <div>
-                    <span className="block text-xs sm:text-sm font-semibold text-[#333333]">Degree Certificate</span>
-                    <span className="block text-[11px] text-[#777777]">PDF or Image format</span>
-                  </div>
-                  <label className="inline-block px-3.5 py-2 rounded-lg bg-white border border-[#EAEAEA] text-xs font-semibold text-[#333333] hover:bg-[#F0F0F0] cursor-pointer transition">
-                    {degreeFileName ? degreeFileName : 'Select File'}
+                {[
+                  { id: 'degree', label: 'Degree Certificate', file: degreeFileName },
+                  { id: 'regCert', label: 'Council Registration', file: regCertFileName },
+                  { id: 'govtId', label: 'Government ID', file: govtIdFileName }
+                ].map((docItem) => (
+                  <div key={docItem.id} className="relative">
                     <input
                       type="file"
-                      required={!isBetaBypass}
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileChange('degree', e)}
+                      id={docItem.id}
+                      accept=".pdf,.jpg,.jpeg,.png"
                       className="hidden"
+                      onChange={(e) => handleFileChange(docItem.id as any, e)}
                     />
-                  </label>
-                </div>
-
-                {/* Upload Zone 2: Registration Cert */}
-                <div className={`p-5 rounded-xl border border-dashed text-center space-y-3 transition ${regCertFileName ? 'border-emerald-500 bg-emerald-50/40' : 'border-[#CCCCCC] bg-[#F8F9FA] hover:border-[#333333]'}`}>
-                  <Upload className="w-6 h-6 text-[#333333] mx-auto" />
-                  <div>
-                    <span className="block text-xs sm:text-sm font-semibold text-[#333333]">Registration Cert</span>
-                    <span className="block text-[11px] text-[#777777]">Medical Council License</span>
+                    <label
+                      htmlFor={docItem.id}
+                      className={`flex flex-col items-center justify-center p-4 border-2 border-dashed rounded-xl cursor-pointer transition ${
+                        docItem.file ? 'border-emerald-500 bg-emerald-50' : 'border-[#EAEAEA] hover:border-[#333333] bg-slate-50 hover:bg-white'
+                      }`}
+                    >
+                      {docItem.file ? (
+                        <>
+                          <CheckCircle2 className="w-6 h-6 text-emerald-600 mb-1" />
+                          <span className="text-[10px] font-semibold text-emerald-800 text-center truncate w-full px-2">{docItem.file}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-6 h-6 text-slate-400 mb-1" />
+                          <span className="text-[10px] font-semibold text-[#666666] text-center">{docItem.label}</span>
+                        </>
+                      )}
+                    </label>
                   </div>
-                  <label className="inline-block px-3.5 py-2 rounded-lg bg-white border border-[#EAEAEA] text-xs font-semibold text-[#333333] hover:bg-[#F0F0F0] cursor-pointer transition">
-                    {regCertFileName ? regCertFileName : 'Select File'}
-                    <input
-                      type="file"
-                      required={!isBetaBypass}
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileChange('regCert', e)}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
-                {/* Upload Zone 3: Government ID */}
-                <div className={`p-5 rounded-xl border border-dashed text-center space-y-3 transition ${govtIdFileName ? 'border-emerald-500 bg-emerald-50/40' : 'border-[#CCCCCC] bg-[#F8F9FA] hover:border-[#333333]'}`}>
-                  <Upload className="w-6 h-6 text-[#333333] mx-auto" />
-                  <div>
-                    <span className="block text-xs sm:text-sm font-semibold text-[#333333]">Government ID</span>
-                    <span className="block text-[11px] text-[#777777]">Passport or National ID</span>
-                  </div>
-                  <label className="inline-block px-3.5 py-2 rounded-lg bg-white border border-[#EAEAEA] text-xs font-semibold text-[#333333] hover:bg-[#F0F0F0] cursor-pointer transition">
-                    {govtIdFileName ? govtIdFileName : 'Select File'}
-                    <input
-                      type="file"
-                      required={!isBetaBypass}
-                      accept=".pdf,.png,.jpg,.jpeg"
-                      onChange={(e) => handleFileChange('govtId', e)}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
-
+                ))}
               </div>
-
-              {/* Disclaimer text */}
-              <p className="text-xs text-[#777777] pt-1">
-                Note: Uploaded documents are encrypted and visible only to the platform administrator for verification purposes.
-              </p>
             </div>
 
             {/* Terms Agreement (Compulsory) */}
@@ -756,6 +763,15 @@ export const RegisterDoctorForm: React.FC = () => {
           </form>
         </div>
 
+        <div className="text-center pt-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('login')}
+            className="text-xs text-[#666666] hover:text-[#333333] font-medium transition cursor-pointer"
+          >
+            Already verified? Return to Login
+          </button>
+        </div>
       </div>
     </div>
   );

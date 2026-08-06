@@ -1,9 +1,19 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { ShieldCheck, Users } from 'lucide-react';
 
 export const CommunityPage: React.FC = () => {
   const { doctors, openDoctorProfile, cases } = useApp();
+
+  // STRICT FILTER: Only show doctors who are explicitly marked as verified AND are not revoked/pending/rejected.
+  const verifiedPractitioners = useMemo(() => {
+    return doctors.filter(doc => 
+      (doc.is_verified === true || doc.status === 'verified') && 
+      doc.status !== 'revoked' && 
+      doc.status !== 'pending' &&
+      doc.status !== 'rejected'
+    );
+  }, [doctors]);
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-[#333333] py-8 px-4 sm:px-6 lg:px-8">
@@ -25,12 +35,12 @@ export const CommunityPage: React.FC = () => {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-[#333333] flex items-center gap-2">
               <Users className="w-5 h-5 text-[#333333]" />
-              <span>Verified Practitioners ({doctors.length})</span>
+              <span>Verified Practitioners ({verifiedPractitioners.length})</span>
             </h2>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {doctors.map((doc) => {
+            {verifiedPractitioners.map((doc) => {
               const docCasesCount = cases.filter(c => c.doctorId === doc.id).length;
 
               return (
@@ -96,4 +106,3 @@ export const CommunityPage: React.FC = () => {
     </div>
   );
 };
-

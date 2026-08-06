@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '../../lib/firebaseConfig';
 
 export const LoginForm: React.FC = () => {
   const { loginUser, setActiveTab, requestPasswordReset, resetPasswordWithToken, addAuditLog } = useApp();
@@ -24,27 +26,35 @@ export const LoginForm: React.FC = () => {
     return () => clearTimeout(t);
   }, [resetCooldown]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
     if (failedAttempts >= 5) {
       setErrorMessage('Account locked due to 5 consecutive failed login attempts. Please wait 15 minutes or use Password Reset.');
       addAuditLog('ACCOUNT_LOCKOUT_TRIGGERED', 'SECURITY', 'CRITICAL', `Max login failures reached for ${email}`);
       return;
     }
 
-    if (!email) {
-      setErrorMessage('Please enter a valid email address.');
+    if (!email || !password) {
+      setErrorMessage('Please enter both your email address and password.');
       return;
     }
 
     try {
+      // 1. HARD SECURITY: Verify credentials against the Firebase Authentication Database
+      await signInWithEmailAndPassword(auth, email, password);
+
+      // 2. If Firebase approves the password, authorize the local session
       const success = loginUser(email, 'doctor');
+      
       if (!success) {
-        setFailedAttempts(prev => prev + 1);
-        setErrorMessage(`Invalid credentials (${5 - (failedAttempts + 1)} attempts remaining)`);
+        setErrorMessage('Authentication successful, but practitioner profile is missing or pending verification.');
       }
-    } catch {
-      setErrorMessage('Access denied.');
+    } catch (err: any) {
+      // If Firebase rejects the password or email, it immediately drops here
+      setFailedAttempts(prev => prev + 1);
+      setErrorMessage(`Invalid email or password (${5 - (failedAttempts + 1)} attempts remaining)`);
+      addAuditLog('FAILED_LOGIN_ATTEMPT', 'SECURITY', 'WARN', `Failed login attempt for ${email}`);
     }
   };
 
