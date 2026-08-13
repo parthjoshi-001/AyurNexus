@@ -5,7 +5,7 @@ export const Footer: React.FC = () => {
   const { setActiveTab } = useApp();
 
   return (
-    <footer className="w-full bg-[#FFFFFF] border-t border-[#E5E5E5] py-6 px-6 sm:px-8 lg:px-12 transition-colors">
+    <footer className="w-full bg-white/25 backdrop-blur-md border-t border-white/20 py-6 px-6 sm:px-8 lg:px-12 transition-colors">
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs font-normal text-[#6C757D]">
         
         {/* Left Side */}

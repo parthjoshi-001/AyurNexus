@@ -6,7 +6,7 @@ export const INITIAL_SYSTEM_CONFIG: SystemConfig = {
   logoUrl: '/favicon.ico',
   homepageBannerText: 'AyurNexus — Connecting Verified Practitioners Worldwide for Evidence-Based Ayurveda',
   announcementBannerText: '📢 Welcome to AyurNexus Clinical Private Beta Demonstration Platform.',
-  showAnnouncementBanner: true,
+  showAnnouncementBanner: false,
   maintenanceMode: false,
   betaRegistrationMode: 'INVITE_ONLY',
   inviteCodes: [

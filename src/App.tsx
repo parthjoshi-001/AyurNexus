@@ -19,7 +19,6 @@ import { SettingsPage } from './components/settings/SettingsPage';
 import { InactivityModal } from './components/common/InactivityModal';
 import { AnnouncementBanner } from './components/common/AnnouncementBanner';
 import { InitialSplashScreen } from './components/common/InitialSplashScreen';
-import { InteractiveBackgroundCanvas } from './components/common/InteractiveBackgroundCanvas';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldAlert } from 'lucide-react';
 
@@ -64,7 +63,7 @@ const MainContent: React.FC = () => {
   const isAdminTab = ['admin', 'admin-dashboard', 'owner-dashboard', 'owner'].includes(activeTab);
 
   return (
-    <main className="min-h-screen bg-[#FAFAFA] dark:bg-[#FAFAFA] transition-colors duration-300 relative z-10">
+    <main className={`min-h-screen bg-transparent transition-colors duration-300 relative z-10 ${activeTab === 'landing' ? '' : 'pt-32'}`}>
       <AnimatePresence mode="wait">
         <motion.div
           key={activeTab}
@@ -150,11 +149,10 @@ const AppShell: React.FC = () => {
   const { isInitialLoading, finishInitialLoading } = useApp();
 
   return (
-    <div className="flex flex-col min-h-screen text-[#333333] font-sans selection:bg-slate-200 bg-[#FAFAFA] relative">
+    <div className="flex flex-col min-h-screen text-[#333333] font-sans selection:bg-slate-200 bg-transparent relative">
       {isInitialLoading && (
         <InitialSplashScreen onComplete={finishInitialLoading} />
       )}
-      <InteractiveBackgroundCanvas />
       <AnnouncementBanner />
       <Navbar />
       <div className="flex-1 relative z-10">

@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext';
 import { motion } from 'motion/react';
 import { collection, query, where, getCountFromServer, getDocs, onSnapshot } from 'firebase/firestore';
 import { db } from '../../lib/firebaseConfig';
+import { AnimatedGeometricBackground } from './AnimatedGeometricBackground';
 
 interface AnimatedStatCounterProps {
   targetValue: number;
@@ -240,41 +241,9 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-[calc(100vh-80px)] bg-[#F8F9FA] text-[#333333] flex flex-col justify-center relative overflow-hidden px-6 sm:px-8 lg:px-12 py-16 sm:py-20 transition-colors">
+    <div className="min-h-[calc(100vh-80px)] bg-transparent text-[#333333] flex flex-col justify-center relative overflow-hidden px-6 sm:px-8 lg:px-12 pt-32 pb-16 sm:pb-20 transition-colors">
       
-      {/* Background Minimal Abstract Vector Curves & Patterns */}
-      <svg
-        className="absolute inset-0 w-full h-full pointer-events-none z-0 opacity-60"
-        viewBox="0 0 1440 900"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        {/* Top Left Elliptical Arc */}
-        <path
-          d="M -200 150 C 200 50, 400 300, 600 100 C 800 -100, 1100 250, 1500 50"
-          stroke="#CBD5E1"
-          strokeWidth="1.5"
-        />
-        <path
-          d="M -100 350 C 300 200, 500 550, 900 200 C 1200 0, 1400 400, 1600 200"
-          stroke="#CBD5E1"
-          strokeWidth="1.2"
-        />
-        
-        {/* Bottom Sweeping Arc */}
-        <path
-          d="M -100 700 C 400 850, 800 600, 1200 800 C 1350 880, 1500 750, 1600 700"
-          stroke="#CBD5E1"
-          strokeWidth="1.5"
-        />
-
-        {/* Concentric Circle Accents on Left */}
-        <circle cx="100" cy="450" r="350" stroke="#E2E8F0" strokeWidth="1" />
-        <circle cx="100" cy="450" r="550" stroke="#E2E8F0" strokeWidth="1" />
-
-        {/* Concentric Circle Accents on Right */}
-        <circle cx="1340" cy="450" r="400" stroke="#E2E8F0" strokeWidth="1" />
-      </svg>
+      <AnimatedGeometricBackground />
 
       {/* Top Right Subtle Dot Grid */}
       <div className="absolute top-16 right-12 z-0 pointer-events-none hidden sm:block opacity-35">
@@ -297,7 +266,7 @@ export const LandingPage: React.FC = () => {
           {/* Main Heading */}
           <motion.h1
             variants={heroItemVariants}
-            className="text-4xl sm:text-5xl lg:text-6xl font-serif tracking-tight text-[#333333] leading-[1.12]"
+            className="text-4xl sm:text-5xl lg:text-6xl max-w-5xl mx-auto font-sans font-extrabold antialiased tracking-tight text-[#222222] leading-tight"
           >
             Verified Clinical Intelligence <br className="hidden sm:inline" />
             for Ayurveda
@@ -338,7 +307,7 @@ export const LandingPage: React.FC = () => {
                 : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
             }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+            className="bg-white/20 backdrop-blur-md rounded-[32px] border border-slate-300/50 p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors hover:bg-white/30"
           >
             <div>
               <span className="text-base font-normal text-[#6C757D] block">
@@ -383,7 +352,7 @@ export const LandingPage: React.FC = () => {
                 : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
             }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+            className="bg-white/20 backdrop-blur-md rounded-[32px] border border-slate-300/50 p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors hover:bg-white/30"
           >
             <div>
               <span className="text-base font-normal text-[#6C757D] block">
@@ -428,7 +397,7 @@ export const LandingPage: React.FC = () => {
                 : '0 4px 20px -4px rgba(0, 0, 0, 0.03), 0 2px 6px -2px rgba(0, 0, 0, 0.02)',
             }}
             transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="bg-[#FFFFFF] rounded-[32px] border border-[#E5E5E5] p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors"
+            className="bg-white/20 backdrop-blur-md rounded-[32px] border border-slate-300/50 p-10 flex flex-col justify-between min-h-[290px] cursor-pointer select-none relative overflow-hidden transition-colors hover:bg-white/30"
           >
             <div>
               <span className="text-base font-normal text-[#6C757D] block">
